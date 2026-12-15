@@ -225,7 +225,7 @@ lessonforge/
   checks_judge.py  8 LLM checkpoints + the evidence and overturn guards + learner simulation
   memory.py        persistent memory, guideline scoring/retirement, judge notes
   runlog.py        lesson.md, rejection_log.md, trace.json per run
-  llm.py           Gemini / OpenAI-compatible adapters, JSON validation + repair, retries
+  llm.py           Gemini / Anthropic / OpenAI-compatible adapters, JSON validation + repair, retries
   mock.py          offline model for tests, CI and dry runs
   cli.py           run | feedback | memory
 knowledge/rag.json reference facts, key points, jargon list, held-out quiz

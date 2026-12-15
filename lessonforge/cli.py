@@ -28,7 +28,8 @@ def _agents(provider: str | None):
 
     provider = provider or os.environ.get("LF_PROVIDER", "gemini")
     writer = make_llm(provider, os.environ.get("LF_GEN_MODEL"))
-    judge = make_llm(provider, os.environ.get("LF_JUDGE_MODEL") or os.environ.get("LF_GEN_MODEL"))
+    judge = make_llm(provider, os.environ.get("LF_JUDGE_MODEL") or os.environ.get("LF_GEN_MODEL"),
+                     role="judge")
     return Agents(writer, judge)
 
 
@@ -112,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(prog="lessonforge")
-    p.add_argument("--provider", choices=["gemini", "openai", "mock"], default=None)
+    p.add_argument("--provider", choices=["gemini", "openai", "anthropic", "mock"], default=None)
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("topic")

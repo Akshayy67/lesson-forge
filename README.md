@@ -87,5 +87,5 @@ and the overturn is logged.
 
 ## Stack
 
-Python 3.12 · LangGraph · Gemini (default) or any OpenAI-compatible API · pydantic · pytest.
+Python 3.12 · LangGraph · Gemini (default), Anthropic, or any OpenAI-compatible API · pydantic · pytest.
 Writer and judge models are configured separately (`LF_GEN_MODEL`, `LF_JUDGE_MODEL`).
