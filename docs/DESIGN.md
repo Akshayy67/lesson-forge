@@ -216,7 +216,7 @@ the cause findable in minutes. Two failures were the system's, not the writer's:
 
 That run's memory was set aside, not kept: learning a "write shorter" or "cover key points"
 rule from failures the system itself caused would have taught the writer the wrong lesson.
-The next live run shipped on attempt 1 ([`runs/showcase/`](../runs/showcase/)).
+The next three live runs all shipped: one on the first attempt, two after one retry each ([`runs/showcase/`](../runs/showcase/)).
 
 The general point: **a strict evaluator needs its own false-negative audit.** A judge that
 fails good work costs as much as one that passes bad work. It just shows up as

@@ -9,7 +9,7 @@ failures across runs and turns them into rules for its own prompts.
 English and no tech background, starting an AI career.
 
 - Design and reasoning: [`docs/DESIGN.md`](docs/DESIGN.md)
-- Shipped lesson + its rejection log: [`runs/showcase/`](runs/showcase/)
+- Live runs (lessons + rejection logs): [`runs/showcase/`](runs/showcase/), best first: [a rejected-then-fixed lesson](runs/showcase/1-rejected-then-shipped-language/rejection_log.md)
 
 ```
 topic -> plan -> generate -> evaluate --all pass--> ship ---------> reflect (memory) -> done
