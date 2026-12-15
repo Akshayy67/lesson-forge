@@ -86,7 +86,44 @@ class OpenAICompatLLM:
         return resp.choices[0].message.content or ""
 
 
-def make_llm(provider: str, model: str | None) -> LLM:
+class AnthropicLLM:
+    """Official SDK. The model id is never hard-coded: it comes from LF_GEN_MODEL /
+    LF_JUDGE_MODEL. Current models reject sampling parameters, so depth is set with
+    `effort` instead of temperature: judges run at LF_JUDGE_EFFORT (default low, they
+    answer one narrow question), the writer at LF_GEN_EFFORT (default medium)."""
+
+    def __init__(self, model: str, effort: str):
+        import anthropic
+
+        self.name = f"anthropic/{model}"
+        self._model = model
+        self._effort = effort
+        self._client = anthropic.Anthropic(max_retries=4)
+
+    def complete(self, system: str, user: str, *, json_mode: bool, temperature: float) -> str:
+        if json_mode:
+            user += "\n\nReply with ONLY the JSON object - no prose, no code fences."
+        resp = self._client.messages.create(
+            model=self._model,
+            max_tokens=16000,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_config={"effort": self._effort},
+        )
+        if resp.stop_reason == "refusal":
+            raise RuntimeError("model declined the request (stop_reason=refusal)")
+        if resp.stop_reason == "max_tokens":
+            raise RuntimeError("reply hit max_tokens before the JSON was complete")
+        return "".join(b.text for b in resp.content if b.type == "text")
+
+
+def make_llm(provider: str, model: str | None, *, role: str = "writer") -> LLM:
+    if provider == "anthropic":
+        if not model:
+            raise ValueError("LF_PROVIDER=anthropic needs LF_GEN_MODEL (and optionally "
+                             "LF_JUDGE_MODEL) set in .env")
+        effort = os.environ.get("LF_JUDGE_EFFORT" if role == "judge" else "LF_GEN_EFFORT")
+        return AnthropicLLM(model, effort or ("low" if role == "judge" else "medium"))
     model = model or DEFAULT_MODELS[provider]
     if provider == "gemini":
         return GeminiLLM(model)
