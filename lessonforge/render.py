@@ -21,7 +21,7 @@ def to_markdown(lesson: Lesson, *, with_answers: bool = True) -> str:
         out += [f"**{i}. {q.question}**", ""]
         out += [f"- {k}) {v}" for k, v in q.options.items()]
         if with_answers:
-            out += ["", f"<details><summary>Answer</summary>{q.answer} - {q.explanation}"
-                        "</details>"]
+            answer = f"<details><summary>Answer</summary>{q.answer} - {q.explanation}</details>"
+            out += ["", answer]
         out.append("")
     return "\n".join(out).strip() + "\n"

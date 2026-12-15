@@ -8,11 +8,9 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Protocol, TypeVar
+from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
-
-T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_MODELS = {"gemini": "gemini-2.5-flash", "openai": "gpt-4.1-mini", "mock": "mock"}
 
@@ -103,7 +101,7 @@ def make_llm(provider: str, model: str | None) -> LLM:
 
 def _extract_json(text: str) -> str:
     text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
     if fence:
         return fence.group(1).strip()
     start, end = text.find("{"), text.rfind("}")
@@ -122,7 +120,7 @@ def call(llm: LLM, system: str, user: str, *, temperature: float = 0.0) -> str:
             STATS.by_role[role] = STATS.by_role.get(role, 0) + 1
             STATS.seconds += time.perf_counter() - t0
             return out
-        except Exception as e:  # noqa: BLE001 - classify below, re-raise the permanent ones
+        except Exception as e:
             msg = str(e)
             transient = any(s in msg for s in ("429", "500", "502", "503", "504", "overloaded"))
             if not transient or attempt == 3:
@@ -132,7 +130,9 @@ def call(llm: LLM, system: str, user: str, *, temperature: float = 0.0) -> str:
     raise RuntimeError("unreachable") from last
 
 
-def call_json(llm: LLM, system: str, user: str, schema: type[T], *, temperature: float = 0.0) -> T:
+def call_json[M: BaseModel](
+    llm: LLM, system: str, user: str, schema: type[M], *, temperature: float = 0.0
+) -> M:
     raw = call(llm, system, user, temperature=temperature)
     try:
         return schema.model_validate(json.loads(_extract_json(raw)))

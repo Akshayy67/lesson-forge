@@ -125,7 +125,7 @@ def check_readability(lesson: Lesson) -> CheckResult:
 
 
 def _contains(term: str, text: str) -> bool:
-    return re.search(rf"(?<![A-Za-z]){re.escape(term)}s?(?![A-Za-z])", text, re.I) is not None
+    return re.search(rf"(?<![A-Za-z]){re.escape(term)}s?(?![A-Za-z])", text, re.IGNORECASE) is not None
 
 
 def jargon_used(text: str, jargon: list[str]) -> list[str]:
@@ -137,7 +137,7 @@ def jargon_used(text: str, jargon: list[str]) -> list[str]:
         if _contains(term, masked):
             used.append(term)
             masked = re.sub(rf"(?<![A-Za-z]){re.escape(term)}s?(?![A-Za-z])", " ", masked,
-                            flags=re.I)
+                            flags=re.IGNORECASE)
     return used
 
 
