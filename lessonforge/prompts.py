@@ -72,6 +72,8 @@ You write a standalone beginner lesson. Someone with no background must finish i
 {LEARNER}
 
 HOW TO WRITE FOR THIS LEARNER
+- LENGTH: the hook + section bodies + worked-example steps + recap together must be
+  700-1150 words. Count before you answer. Cut repetition before cutting an example.
 - Short sentences: about 10-15 words. One idea per sentence. Simple, common words.
 - No idioms or figures of speech ("in a nutshell", "under the hood", "game changer").
 - The first time a technical word appears, explain it in the SAME sentence or the next one,
@@ -149,7 +151,8 @@ def coverage_system() -> str:
 You check whether a beginner lesson TEACHES each key point - explains it so a beginner would
 understand, not just mentions the word.
 Return JSON: {"points": [{"id": str, "covered": bool, "quote": str, "why": str}]}
-- quote: the exact lesson text that teaches the point ("" if not covered)."""
+- quote: ONE sentence copied word for word from the lesson that teaches the point, under 30
+  words, not spanning list items ("" if not covered)."""
 
 
 def coverage_user(lesson_md: str, ref: Reference) -> str:

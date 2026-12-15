@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from pydantic import BaseModel
 
@@ -115,9 +116,31 @@ def _norm(s: str) -> str:
     return " ".join(s.lower().split()).strip(" .\"'")
 
 
+def _tokens(s: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", _norm(s))
+
+
+QUOTE_MATCH_SHARE = 0.85  # share of the quote's words found in order, in runs of 3+ words
+QUOTE_MIN_RUN = 3
+
+
 def quote_in(quote: str, text: str) -> bool:
+    """Is `quote` really from `text`? Exact after normalising markdown and spacing; or, for
+    quotes of 6+ words, 85% of its words appear IN ORDER in the text, counting only runs of
+    3+ consecutive matching words. That tolerates what judges actually do - quote across
+    list items, drop a word - while an invented sentence on the same topic still fails: it
+    shares single words with the lesson, not runs."""
     q = _norm(quote)
-    return bool(q) and q in _norm(text)
+    if not q:
+        return False
+    if q in _norm(text):
+        return True
+    qt = _tokens(quote)
+    if len(qt) < 6:
+        return False
+    blocks = SequenceMatcher(None, qt, _tokens(text), autojunk=False).get_matching_blocks()
+    matched = sum(b.size for b in blocks if b.size >= QUOTE_MIN_RUN)
+    return matched / len(qt) >= QUOTE_MATCH_SHARE
 
 
 def run_judge(llm: LLM, check: JudgeCheck, lesson_md: str, ref: Reference,
@@ -153,8 +176,11 @@ def run_coverage(llm: LLM, lesson_md: str, ref: Reference, notes: list[str]) -> 
     for kp in ref.key_points:
         p = by_id.get(kp.id)
         # A "covered" claim must quote the lesson; otherwise the point is treated as missing.
-        if p is None or not p.covered or not quote_in(p.quote, lesson_md):
+        if p is None or not p.covered:
             missing.append(f"{kp.id} ({kp.text})" + (f": {p.why}" if p and p.why else ""))
+        elif not quote_in(p.quote, lesson_md):
+            missing.append(f"{kp.id} ({kp.text}): judge said covered, but its quote is not "
+                           "in the lesson - unverified, so counted as missing")
     return CheckResult(
         id="C1", name="Covers every key point", dimension="covers the key points",
         kind="judge", passed=not missing,
