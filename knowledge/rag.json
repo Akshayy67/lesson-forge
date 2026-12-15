@@ -1,0 +1,40 @@
+{
+  "topic": "Introduction to RAG (Retrieval-Augmented Generation)",
+  "aliases": ["rag", "retrieval-augmented generation", "retrieval augmented generation", "introduction to rag"],
+  "facts": [
+    {"id": "F1", "text": "RAG stands for Retrieval-Augmented Generation. It is a way of building AI answer systems in which a language model is given relevant information, fetched from an outside collection of documents, at the moment it answers a question."},
+    {"id": "F2", "text": "A large language model (LLM) learns from a fixed snapshot of text during training. It does not automatically know anything that happened after training (its knowledge cutoff), and it has never seen a company's or a person's private documents."},
+    {"id": "F3", "text": "Without outside information, an LLM can produce fluent answers that are wrong or made up. This is called hallucination. RAG reduces hallucination by giving the model real source text to base its answer on, but it does not remove the risk completely."},
+    {"id": "F4", "text": "RAG has three steps at question time: Retrieve (search the document collection for the pieces most related to the question), Augment (add those pieces to the prompt together with the question), and Generate (the LLM writes the answer using the added pieces)."},
+    {"id": "F5", "text": "Before any question is asked, the documents are prepared: they are split into small pieces called chunks, and each chunk is stored so it can be searched quickly. This preparation is often called indexing."},
+    {"id": "F6", "text": "A common way to search is by meaning, not exact words. Each chunk is turned into an embedding: a list of numbers that represents its meaning. Texts with similar meaning get similar numbers, so the system can find chunks related to the question even when the words differ."},
+    {"id": "F7", "text": "Embeddings are usually stored in a vector database (also called a vector store), which is built to quickly find the stored embeddings closest to the embedding of the question. Keyword search can also be used, alone or together with meaning-based search."},
+    {"id": "F8", "text": "To update what a RAG system knows, you add or change documents in the collection. You do not need to retrain the language model. This makes RAG cheaper and faster to keep up to date than retraining or fine-tuning."},
+    {"id": "F9", "text": "Because the answer is built from retrieved pieces, a RAG system can show its sources, so a person can check where the answer came from."},
+    {"id": "F10", "text": "RAG is only as good as what it retrieves. If the search returns the wrong chunks, or the right information is not in the documents, the answer can still be wrong or incomplete."},
+    {"id": "F11", "text": "Common uses of RAG include customer-support chatbots that answer from a company's help pages, assistants that answer questions about internal documents, and study helpers that answer from a textbook."},
+    {"id": "F12", "text": "The term RAG was introduced in a 2020 research paper by Patrick Lewis and colleagues at Facebook AI Research (now Meta AI)."}
+  ],
+  "key_points": [
+    {"id": "K1", "text": "What RAG is: an LLM that looks up relevant information from outside documents before answering", "facts": ["F1"]},
+    {"id": "K2", "text": "Why it matters: LLMs do not know recent or private information and can hallucinate", "facts": ["F2", "F3"]},
+    {"id": "K3", "text": "How it works: the three steps Retrieve, Augment, Generate", "facts": ["F4"]},
+    {"id": "K4", "text": "The preparation step: documents split into chunks and indexed for search", "facts": ["F5"]},
+    {"id": "K5", "text": "Search by meaning using embeddings stored in a vector database", "facts": ["F6", "F7"]},
+    {"id": "K6", "text": "Benefits: update knowledge without retraining, and answers can show sources", "facts": ["F8", "F9"]},
+    {"id": "K7", "text": "Limit: a RAG answer is only as good as what is retrieved", "facts": ["F10"]}
+  ],
+  "jargon": [
+    "RAG", "retrieval", "LLM", "large language model", "language model", "prompt", "hallucination",
+    "embedding", "vector", "vector database", "vector store", "chunk", "index", "indexing",
+    "knowledge cutoff", "fine-tuning", "retrain", "semantic", "token", "dataset", "query", "augment"
+  ],
+  "comprehension_quiz": [
+    {"q": "Why can't a normal LLM answer questions about your school's new rules from last week?", "options": {"A": "Because it is too slow", "B": "Because that information was not in what it learned during training", "C": "Because it only speaks English", "D": "Because it has no internet cable"}, "answer": "B"},
+    {"q": "In RAG, what happens in the Retrieve step?", "options": {"A": "The model is trained again", "B": "The answer is translated", "C": "The system searches documents for pieces related to the question", "D": "The user types the question"}, "answer": "C"},
+    {"q": "What does the Augment step add to the prompt?", "options": {"A": "The pieces of text that were found", "B": "A picture", "C": "A new language model", "D": "Nothing"}, "answer": "A"},
+    {"q": "A company changes its refund policy. What is the usual way to make its RAG chatbot know the new policy?", "options": {"A": "Retrain the language model from the start", "B": "Add the new policy document to the collection the system searches", "C": "Buy a bigger computer", "D": "It cannot be done"}, "answer": "B"},
+    {"q": "Why are documents split into small chunks before they are searched?", "options": {"A": "So the most relevant small piece can be found and given to the model", "B": "To make the files look nice", "C": "Because the model cannot read long words", "D": "To delete old information"}, "answer": "A"},
+    {"q": "Can a RAG system still give a wrong answer?", "options": {"A": "No, never", "B": "Yes, if it finds the wrong pieces or the information is not in the documents", "C": "Only on Sundays", "D": "Only if the question is long"}, "answer": "B"}
+  ]
+}
