@@ -1,0 +1,377 @@
+{
+  "run_id": "20261215-082841-02cf",
+  "topic": "Introduction to RAG (Retrieval-Augmented Generation)",
+  "status": "shipped",
+  "plan": {
+    "learner_notes": "This learner reads English slowly (A2-B1) and has never programmed. Use short sentences, one idea per sentence, simple everyday verbs. Every technical term must be taught, not avoided: LLM, RAG, retrieve, augment, generate, prompt, hallucination, knowledge cutoff, chunk, indexing, embedding, vector database, retraining, fine-tuning. Introduce each term in bold, give a one-line plain meaning right after it, then use the same word the same way every time (no synonyms that confuse). Expand LLM first (large language model), and always write it as 'LLM (the AI that writes the answer)' until it is familiar. Build on what they know: they have used ChatGPT, so start from 'ChatGPT sometimes does not know new things or makes things up.' Do not assume any knowledge of code, math, vectors or how training works. Explain an embedding only as 'a list of numbers that stands for the meaning'. Do not explain the math. Keep paragraphs to 2-4 sentences. Use the same running example all the way through: a college help assistant answering from the college's documents. End each section with a one-sentence 'In short:' summary. Add a small glossary at the end. Mention F12 (2020 paper, Patrick Lewis, Facebook AI Research) only as one optional sentence; it is not core.",
+    "analogies": [
+      "Open-book exam vs closed-book exam: a normal LLM is like a student writing a closed-book exam. They answer only from memory (training), and if they forget, they may write a confident wrong answer (hallucination). RAG is the open-book exam. Before writing, the student finds the right pages in the textbook (Retrieve), keeps those pages open next to the question (Augment), then writes the answer in their own words using those pages (Generate). If the textbook is old or the student opens the wrong page, the answer is still wrong. This maps to K7.",
+      "School library with a catalogue: the document collection is the library. Chunks are like cutting a big book into small topic cards so you do not read the whole book to find one fact. Indexing is the librarian preparing the catalogue before any student comes. This maps to the preparation step. Adding a new book to the shelf updates the library without sending the librarian back to school. This maps to updating documents without retraining.",
+      "Kirana shop owner who understands meaning: you ask for 'something for a headache' and the shopkeeper gives a pain-relief tablet, even though you never said its name. This is search by meaning (embeddings), not by exact words. The shopkeeper knows which items sit near each other on the shelf. Similar-meaning items sit close together, like similar embeddings stored close together in the vector database. A shop that only matches exact names is keyword search."
+    ],
+    "section_order": [
+      "1. A problem you have already seen: ChatGPT does not know new or private things and sometimes makes things up (hallucination, knowledge cutoff)",
+      "2. What is RAG? Look it up first, then answer (meaning of Retrieval-Augmented Generation, open-book exam analogy)",
+      "3. Why RAG matters: recent information, private documents, fewer made-up answers",
+      "4. Before any question: preparing the documents (chunks and indexing, library analogy)",
+      "5. Searching by meaning: embeddings and the vector database (kirana analogy; keyword search mentioned briefly)",
+      "6. How RAG answers a question: the three steps Retrieve, Augment, Generate",
+      "7. Worked example: one question, step by step",
+      "8. Benefits: update without retraining, and showing sources",
+      "9. Limits: RAG is only as good as what it retrieves",
+      "10. Where RAG is used today (support chatbots, internal documents, study helpers) and a short glossary"
+    ],
+    "worked_example_question": "A student asks the college help assistant: 'What is the last date to pay the second-semester exam fee?' Walk through it. (0) Preparation, done earlier: the college's notices and fee circulars were split into chunks, each chunk was turned into an embedding and stored in a vector database. (1) Retrieve: the question is turned into an embedding. The vector database finds the closest chunks, for example a notice that says 'Semester II examination fee must be paid on or before 15 March'. It finds this even though the words 'last date' and 'on or before' are different. (2) Augment: the prompt is built as 'Use these notices to answer: [chunk text] Question: What is the last date...?' (3) Generate: the LLM writes 'The last date is 15 March' and shows the notice as its source. Then show the limit: if the new notice was never added to the documents, or the wrong chunk (last year's notice) is retrieved, the answer is wrong. Present the date as an example notice, not a real fact.",
+    "pitfalls_to_avoid": [
+      "Using technical words before defining them, or defining them with other hard words (for example 'semantic similarity in high-dimensional vector space'). Define each term in plain everyday English.",
+      "Explaining embeddings with math, dimensions, cosine similarity or code. Say only 'a list of numbers that stands for the meaning; similar meanings get similar numbers'.",
+      "Avoiding the real terms entirely. The learner needs words like chunk, embedding, vector database and hallucination for their career.",
+      "Mixing up when things happen: make clear that chunking and indexing happen BEFORE questions, and Retrieve-Augment-Generate happens AT question time.",
+      "Suggesting RAG retrains or teaches the LLM. Stress that the model stays the same and only the documents change.",
+      "Claiming RAG removes hallucination completely. It only reduces it (F3, F10).",
+      "Long, dense paragraphs, idioms, and Western-only examples (no baseball, no Thanksgiving). Use short sentences and Indian contexts.",
+      "Too many analogies, or analogies that do not map clearly. Keep each one tied to one idea and state what maps to what.",
+      "Adding facts not in the reference list, such as specific product names, numbers, or claims about how good particular tools are.",
+      "Giving the 2020 paper history too much space. One optional sentence is enough."
+    ]
+  },
+  "attempts": [
+    {
+      "lesson": {
+        "title": "Introduction to RAG: Look It Up First, Then Answer",
+        "hook": "You may have used ChatGPT. Sometimes it does not know about recent events. Sometimes it gives an answer that sounds right but is wrong. This lesson teaches a method that helps with this problem. It is called RAG.",
+        "sections": [
+          {
+            "role": "what",
+            "heading": "What is RAG?",
+            "body": "**RAG** stands for **Retrieval-Augmented Generation**. It is a way to build AI systems that answer questions. The AI first looks up useful information in outside documents. Then it answers using that information.\n\nThe AI that writes the answer is called an **LLM**. LLM means **large language model**. ChatGPT is built on an LLM.\n\nIt is like an open-book exam. A normal LLM (the AI that writes the answer) is like a student in a closed-book exam. The student answers only from memory. With RAG, the student first opens the textbook to the right page. Then the student writes. Here, the textbook stands for the collection of documents.\n\nOur example in this lesson is a college help assistant. It answers students using the college's own notices.\n\nIn short: RAG means \"look it up first, then answer.\""
+          },
+          {
+            "role": "why",
+            "heading": "Why does RAG matter?",
+            "body": "An LLM (the AI that writes the answer) learns from a fixed set of text. This learning is called **training**. After training, the LLM does not know about new events. This limit is called the **knowledge cutoff**. The LLM has also never seen private documents, like your college's fee notices.\n\nWhen an LLM does not know, it may still write a smooth, confident answer. But the answer can be wrong or made up. This is called **hallucination**. It is like a student who forgot the answer but writes something anyway.\n\nRAG gives the LLM real text from documents, so it guesses less. RAG reduces hallucination. But it does not remove it completely.\n\nIn short: RAG helps the LLM use new and private information, with fewer made-up answers."
+          },
+          {
+            "role": "how",
+            "heading": "Before any question: preparing the documents",
+            "body": "Some work happens before any question is asked. First, the documents are cut into small pieces. Each piece is called a **chunk**. For example, one chunk may be one paragraph of a fee notice.\n\nIt is like a school library. The librarian cuts a big book into small topic cards. Then nobody reads the whole book for one fact. Each card stands for a chunk. The librarian prepares the catalogue before students come. This preparation is called **indexing**. Indexing means storing the chunks so they can be searched quickly.\n\nNext, each chunk is turned into an **embedding**. An embedding is a list of numbers that stands for the meaning of the text. Similar meanings get similar numbers. So the system can search by meaning, not only by exact words.\n\nIt is like a kirana shop. You ask for \"something for a headache\". The shopkeeper gives you a pain-relief tablet. You never said its name, but he understood your meaning. Here, the shopkeeper stands for search by meaning.\n\nThe embeddings are stored in a **vector database**, also called a vector store. It quickly finds the embeddings closest to the question's embedding. Some systems also use **keyword search**, which matches exact words. It can be used alone or together with search by meaning.\n\nIn short: before questions come, documents become chunks, chunks become embeddings, and embeddings go into a vector database."
+          },
+          {
+            "role": "how",
+            "heading": "How RAG answers a question: three steps",
+            "body": "When a question comes, RAG follows three steps.\n\n- **Retrieve** means \"find and bring back\". The system searches the documents. It finds the chunks most related to the question.\n- **Augment** means \"add more\". The system adds those chunks to the **prompt**. A prompt is the text we give to the LLM. Now the prompt has the question and the chunks together.\n- **Generate** means \"create\". The LLM writes the answer using the added chunks.\n\nThink of the open-book exam again. Finding the right pages is Retrieve. Keeping the pages open next to the question is Augment. Writing the answer is Generate.\n\nThe LLM itself does not change. Only the prompt gets extra information.\n\nIn short: Retrieve, then Augment, then Generate."
+          },
+          {
+            "role": "other",
+            "heading": "Benefits of RAG",
+            "body": "First, updating is easy. To add new knowledge, you add or change documents. You do not need **retraining**. Retraining means training the LLM again. You also do not need **fine-tuning**. Fine-tuning means extra training for a special job. So RAG is cheaper and faster to keep up to date. It is like adding a new book to the library shelf.\n\nSecond, RAG can show its **sources**. Sources are the documents the answer came from. So a person can check the answer.\n\nRAG is used in customer-support chatbots, assistants for company documents, and study helpers that answer from a textbook.\n\nIn short: RAG is easy to update and can show where its answer came from."
+          },
+          {
+            "role": "limits",
+            "heading": "Limits of RAG",
+            "body": "RAG is only as good as what it retrieves. If the search brings the wrong chunks, the answer can be wrong. If the right information is not in the documents, the answer can be wrong or incomplete.\n\nIt is like an open-book exam with an old textbook. Or the student opens the wrong page. The answer is still wrong.\n\nIn short: good answers need good search and complete, current documents."
+          }
+        ],
+        "worked_example": {
+          "title": "One question at the college help assistant",
+          "steps": [
+            "The question: a student asks, \"What is the last date to pay the second-semester exam fee?\" The date below is only an example notice, not a real fact.",
+            "Preparation, done earlier: the college's notices were split into chunks. Each chunk became an embedding. The embeddings were stored in a vector database.",
+            "Retrieve: the question is also turned into an embedding. The vector database finds the closest chunk: \"Semester II examination fee must be paid on or before 15 March.\" The words \"last date\" and \"on or before\" are different. But the meaning is similar, so the chunk is found.",
+            "Augment: the system builds the prompt: \"Use these notices to answer: [chunk text]. Question: What is the last date to pay the second-semester exam fee?\"",
+            "Generate: the LLM writes, \"The last date is 15 March.\" It shows the notice as its source. The student can open the notice and check.",
+            "The limit: suppose the new notice was never added. Or last year's notice is retrieved by mistake. Then the answer will be wrong."
+          ]
+        },
+        "glossary": [
+          {
+            "term": "RAG (Retrieval-Augmented Generation)",
+            "meaning": "A way to build AI answer systems. The AI looks up information in documents first, then answers."
+          },
+          {
+            "term": "LLM (large language model)",
+            "meaning": "The AI that writes the answer. ChatGPT is built on one."
+          },
+          {
+            "term": "Training",
+            "meaning": "The time when an LLM learns from a large, fixed set of text."
+          },
+          {
+            "term": "Knowledge cutoff",
+            "meaning": "The point after which the LLM knows nothing new, because its training text stopped there."
+          },
+          {
+            "term": "Hallucination",
+            "meaning": "When an AI writes a confident answer that is wrong or made up."
+          },
+          {
+            "term": "Chunk",
+            "meaning": "A small piece of a document, like one paragraph."
+          },
+          {
+            "term": "Indexing",
+            "meaning": "Preparing and storing chunks before questions come, so they can be searched quickly."
+          },
+          {
+            "term": "Embedding",
+            "meaning": "A list of numbers that stands for the meaning of a text. Similar meanings get similar numbers."
+          },
+          {
+            "term": "Vector database (vector store)",
+            "meaning": "A store for embeddings. It quickly finds the embeddings closest to the question's embedding."
+          },
+          {
+            "term": "Keyword search",
+            "meaning": "Search that matches the exact words."
+          },
+          {
+            "term": "Retrieve",
+            "meaning": "Find and bring back the chunks most related to the question."
+          },
+          {
+            "term": "Augment",
+            "meaning": "Add the found chunks to the prompt, together with the question."
+          },
+          {
+            "term": "Generate",
+            "meaning": "The LLM writes the answer using the added chunks."
+          },
+          {
+            "term": "Prompt",
+            "meaning": "The text we give to the LLM."
+          },
+          {
+            "term": "Retraining",
+            "meaning": "Training the LLM again on new text."
+          },
+          {
+            "term": "Fine-tuning",
+            "meaning": "Extra training of an LLM for a special job."
+          },
+          {
+            "term": "Source",
+            "meaning": "The document an answer came from."
+          }
+        ],
+        "recap": [
+          "RAG means: look up information in documents first, then answer.",
+          "LLMs have a knowledge cutoff, do not know private documents, and can hallucinate.",
+          "Before questions: documents become chunks, then embeddings, stored in a vector database.",
+          "At question time: Retrieve, Augment, Generate.",
+          "To update, add documents. No retraining is needed. Answers can show sources.",
+          "RAG is only as good as what it retrieves."
+        ],
+        "quiz": [
+          {
+            "question": "What does RAG do before the LLM writes an answer?",
+            "options": {
+              "A": "It retrains the LLM on new text.",
+              "B": "It finds related chunks in documents and adds them to the prompt.",
+              "C": "It deletes old documents."
+            },
+            "answer": "B",
+            "explanation": "RAG retrieves related chunks and adds them to the prompt. The LLM itself does not change."
+          },
+          {
+            "question": "A student asks about the \"last date\". The notice says \"on or before\". How can RAG still find the notice?",
+            "options": {
+              "A": "By searching by meaning with embeddings.",
+              "B": "By matching only the exact words.",
+              "C": "By guessing the answer."
+            },
+            "answer": "A",
+            "explanation": "Embeddings stand for meaning. Similar meanings get similar numbers, even when the words are different."
+          },
+          {
+            "question": "The college puts out a new fee notice. How do we update the RAG assistant?",
+            "options": {
+              "A": "Retrain the LLM.",
+              "B": "Fine-tune the LLM.",
+              "C": "Add the new notice to the documents."
+            },
+            "answer": "C",
+            "explanation": "In RAG, you update knowledge by adding or changing documents. No retraining or fine-tuning is needed."
+          },
+          {
+            "question": "Which sentence about RAG is true?",
+            "options": {
+              "A": "RAG removes hallucination completely.",
+              "B": "If the wrong chunks are retrieved, the answer can still be wrong.",
+              "C": "RAG never needs any documents."
+            },
+            "answer": "B",
+            "explanation": "RAG is only as good as what it retrieves. It reduces hallucination but does not remove it."
+          }
+        ]
+      },
+      "change_log": [],
+      "evaluation": {
+        "attempt": 1,
+        "results": [
+          {
+            "id": "S1",
+            "name": "Structure complete",
+            "dimension": "coherent teaching flow",
+            "kind": "deterministic",
+            "passed": true,
+            "reason": "All required parts present, in order.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "S2",
+            "name": "Right length",
+            "dimension": "covers the key points",
+            "kind": "deterministic",
+            "passed": true,
+            "reason": "Teaching text is 1063 words (allowed 500-1300).",
+            "evidence": [
+              "1063 words"
+            ],
+            "fix_hint": ""
+          },
+          {
+            "id": "R1",
+            "name": "Short sentences",
+            "dimension": "beginner-friendly language",
+            "kind": "deterministic",
+            "passed": true,
+            "reason": "Average sentence 9.0 words (max 16); 2 sentences over 25 words (max 2).",
+            "evidence": [
+              "The question: a student asks, \"What is the last date to pay the second-semester exam fee?\" The date below is only an example notice, not a real fact.",
+              "The vector database finds the closest chunk: \"Semester II examination fee must be paid on or before 15 March.\" The words \"last date\" and \"on or before\" are different."
+            ],
+            "fix_hint": ""
+          },
+          {
+            "id": "R2",
+            "name": "Easy words (Flesch >= 60)",
+            "dimension": "beginner-friendly language",
+            "kind": "deterministic",
+            "passed": true,
+            "reason": "Flesch reading ease 76.9 (need >= 60.0).",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "G1",
+            "name": "Every technical word is in 'Words to know'",
+            "dimension": "clear, no unexplained jargon",
+            "kind": "deterministic",
+            "passed": true,
+            "reason": "All jargon is in the glossary.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "Q1",
+            "name": "Quiz is well formed",
+            "dimension": "teaches by example",
+            "kind": "deterministic",
+            "passed": true,
+            "reason": "Every question has a valid answer key and an explanation.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "A1",
+            "name": "No factual errors",
+            "dimension": "accurate & grounded",
+            "kind": "judge",
+            "passed": true,
+            "reason": "Every factual statement in the lesson matches the reference facts. The lesson covers the RAG expansion and definition. It covers the knowledge cutoff and private documents, and that hallucination is reduced but not removed. It covers chunking and indexing, embeddings as meaning-based numbers, vector databases, and keyword search used alone or combined. It covers Retrieve/Augment/Generate, updating without retraining or fine-tuning, showing sources, the limits of retrieval, and typical uses. The analogies (open-book exam, library cards, kirana shop) are clearly marked. The worked example is labeled as an illustration. No statement contradicts the facts or is technically wrong.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "A2",
+            "name": "No invented specifics",
+            "dimension": "accurate & grounded",
+            "kind": "judge",
+            "passed": true,
+            "reason": "Every specific fact in the lesson is supported by the reference facts: the RAG expansion, knowledge cutoff, hallucination, chunks, indexing, embeddings, vector database, keyword search, the three steps, updating without retraining, sources, limits and common uses. The 15 March date is clearly labelled as an example, not a real fact. The statement that ChatGPT is built on an LLM is widely known and does not count as an invented specific. The lesson gives no history, dates of origin, people or performance numbers that the references do not support.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "B1",
+            "name": "Language this learner can read",
+            "dimension": "beginner-friendly language",
+            "kind": "judge",
+            "passed": true,
+            "reason": "The lesson uses short, plain sentences and common everyday words. Comparisons such as the open-book exam, the school library and the kirana shop all fit an Indian context. The comparisons are explained directly, so they are not idioms. Phrases like \"only as good as\" and \"keep up to date\" are plain enough, and the lesson explains what each one means. Words such as \"catalogue\" and \"augment\" are either clear from the sentence around them or defined in the lesson. I found no idioms, no unexplained uncommon words and no Western cultural references that would stop this learner.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "J1",
+            "name": "Jargon explained where it first appears",
+            "dimension": "clear, no unexplained jargon",
+            "kind": "judge",
+            "passed": true,
+            "reason": "Each technical term is explained in plain words where it first appears in the body. RAG, LLM, training, knowledge cutoff, hallucination, chunk, indexing, embedding, vector database, keyword search, retrieve, augment, generate, prompt, retraining, fine-tuning and sources are all defined at first use. No term appears before its explanation, and none relies only on the glossary.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "E1",
+            "name": "Teaches by example",
+            "dimension": "teaches by example",
+            "kind": "judge",
+            "passed": true,
+            "reason": "The 'what' part uses an open-book exam analogy with clear mapping: the student in a closed-book exam is a normal LLM, and the textbook stands for the collection of documents. The 'why' part compares hallucination to a student who forgot the answer but writes something anyway; the student-as-LLM mapping was already set up in the 'what' part. The 'how' part maps each step to the open-book exam: finding the pages is Retrieve, keeping them open is Augment, writing is Generate. The preparation section adds mapped analogies: library cards stand for chunks, and the kirana shopkeeper stands for search by meaning. The worked example follows one question (the second-semester exam fee last date) through preparation, Retrieve, Augment and Generate to the answer, and then shows the limit.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "F1",
+            "name": "Coherent teaching flow",
+            "dimension": "coherent teaching flow",
+            "kind": "judge",
+            "passed": true,
+            "reason": "Each idea is explained before it is used. LLM, training, knowledge cutoff, hallucination, chunk, indexing, embedding, vector database, prompt, retraining and fine-tuning are all defined at or before first use. The order is logical: problem (ChatGPT limits), then the idea (RAG, open-book analogy), then why it matters, then how it works (preparation and the three steps), then benefits, limits, and a worked example that walks through every step and ends with the limit. No parts contradict each other: 'reduces hallucination but does not remove it' is consistent across sections and the quiz. The recap and quiz test only what was taught.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "C1",
+            "name": "Covers every key point",
+            "dimension": "covers the key points",
+            "kind": "judge",
+            "passed": true,
+            "reason": "All key points are taught.",
+            "evidence": [],
+            "fix_hint": ""
+          },
+          {
+            "id": "L1",
+            "name": "A simulated beginner understands it",
+            "dimension": "covers the key points",
+            "kind": "simulation",
+            "passed": true,
+            "reason": "Simulated learner answered 6/6 held-out questions correctly (need 5).",
+            "evidence": [],
+            "fix_hint": ""
+          }
+        ]
+      }
+    }
+  ],
+  "learned": [],
+  "llm_calls": {
+    "total": 10,
+    "by_role": {
+      "planner": 1,
+      "generator": 1,
+      "judge:A1": 1,
+      "judge:B1": 1,
+      "judge:A2": 1,
+      "judge:F1": 1,
+      "learner": 1,
+      "judge:C1": 1,
+      "judge:E1": 1,
+      "judge:J1": 1
+    },
+    "seconds": 117.9
+  }
+}
