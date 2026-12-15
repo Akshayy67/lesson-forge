@@ -197,7 +197,32 @@ bar will eventually learn to pass by lowering it. So:
 - Everything learned is visible: `lessonforge memory` prints each rule, where it came from, and
   its helped/used record.
 
-## 6. Trade-offs and what I would do next
+## 6. What the first live run caught (in the system, not the lesson)
+
+The first live run **escalated**: 3 attempts, nothing shipped. The rejection log is what made
+the cause findable in minutes. Two failures were the system's, not the writer's:
+
+- **C1 was a false negative.** The coverage judge marked every key point as covered, and its
+  reasons said so ("Each of the three steps is defined and explained..."). But its quotes ran
+  across numbered list items, so they failed an exact-string check and were counted as
+  missing. Fix: a quote now verifies if 85% of its words appear **in order** in the lesson,
+  counting only runs of 3+ words. That tolerates a dropped word or a list break, and still
+  rejects a made-up sentence on the same topic, which shares single words with the lesson but
+  not runs. Tests cover both directions. The log also now says "judge said covered, but its
+  quote is not in the lesson" instead of repeating the judge's praise as a failure reason.
+- **S2 could never pass.** The code check enforced 500-1300 words, but the generator prompt
+  never stated a budget, so the writer produced 1,800 words and the feedback was chasing a
+  target the writer had never been given. Fix: the budget is now in the generator prompt.
+
+That run's memory was set aside, not kept: learning a "write shorter" or "cover key points"
+rule from failures the system itself caused would have taught the writer the wrong lesson.
+The next live run shipped on attempt 1 ([`runs/showcase/`](../runs/showcase/)).
+
+The general point: **a strict evaluator needs its own false-negative audit.** A judge that
+fails good work costs as much as one that passes bad work. It just shows up as
+"won't converge" instead of "shipped something wrong".
+
+## 7. Trade-offs and what I would do next
 
 | Choice | Bought | Cost | Next step |
 |---|---|---|---|
@@ -214,7 +239,7 @@ bar will eventually learn to pass by lowering it. So:
 about 30 when all three attempts are used. Counts by role are written to each run's
 `trace.json`.
 
-## 7. Map of the code
+## 8. Map of the code
 
 ```
 lessonforge/
