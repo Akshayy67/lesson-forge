@@ -21,3 +21,10 @@ def test_ui_runs_the_loop_and_shows_the_rejection_then_the_lesson(tmp_path, monk
     assert "A1 FAIL → PASS" in page                    # the measured effect of the retry
     assert list(Path(os.environ["LF_RUNS_DIR"]).glob("*/lesson.md"))  # same files as the CLI
     assert (tmp_path / "mock-memory.json").exists()  # the demo never touched the real memory
+
+    # Break it: plant run-on sentences in the lesson that just shipped; the evaluator catches it
+    at.selectbox(key="break-kind").set_value("long").run()
+    at.button(key="break-run").click().run()
+    assert not at.exception
+    page = " ".join(m.value for m in at.markdown)
+    assert "Caught by R1" in page

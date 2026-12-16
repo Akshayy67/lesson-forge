@@ -19,14 +19,16 @@ from pathlib import Path
 import streamlit as st
 from dotenv import load_dotenv
 
-from lessonforge import checks_code, llm
-from lessonforge.checks_judge import JUDGE_CHECKS, LEARNER_PASS_MAX_WRONG
+from lessonforge import checks_code, graph, llm
+from lessonforge.checks_judge import JUDGE_CHECKS, LEARNER_PASS_MAX_WRONG, quote_in, run_llm_checks
 from lessonforge.cli import apply_feedback, make_agents
-from lessonforge.graph import stream
+from lessonforge.graph import Agents, build_graph, stream
+from lessonforge.knowledge import load_reference
 from lessonforge.memory import Memory
-from lessonforge.models import Evaluation, LessonPlan
+from lessonforge.models import Evaluation, Lesson, LessonPlan
 from lessonforge.render import to_markdown
 from lessonforge.runlog import RUNS_DIR, _flips, write_run
+from lessonforge.sabotage import SABOTAGES, inject
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -191,12 +193,14 @@ def status_line(text: str) -> str:
     return f'<div class="status"><div class="spin"></div>{esc(text)}</div>'
 
 
-def eval_card(ev: Evaluation, change_log: list[str] | None, prev: Evaluation | None) -> None:
+def eval_card(ev: Evaluation, change_log: list[str] | None, prev: Evaluation | None,
+              title: str | None = None) -> None:
     n, total = sum(r.passed for r in ev.results), len(ev.results)
     with st.container(border=True):
         pill = ('<span class="pill ok">Passed</span>' if ev.passed
                 else '<span class="pill bad">Rejected</span>')
-        md(f'<div class="att-top"><span class="att-title">Attempt {ev.attempt}</span>{pill}'
+        md(f'<div class="att-top"><span class="att-title">{esc(title or f"Attempt {ev.attempt}")}'
+           f'</span>{pill}'
            f'<span class="score">{n} / {total} checks pass</span></div>'
            f'<div class="bar"><span style="width:{100 * n / total:.0f}%"></span></div>')
         if prev is not None:
@@ -353,8 +357,125 @@ elif st.session_state["real_memory"]:
 else:
     os.environ.pop("LF_MEMORY_PATH", None)
 
-tab_run, tab_past, tab_rubric, tab_mem = st.tabs(
-    ["▶ Run", "🗂 Past runs", "📏 Rubric", "🧠 Memory & feedback"])
+tab_run, tab_break, tab_arch, tab_rubric, tab_mem, tab_past = st.tabs(
+    ["▶ Run", "🧨 Break it", "🧭 Architecture", "📏 Rubric", "🧠 Memory & feedback",
+     "🗂 Past runs"])
+
+# ---------- Break it: plant a deliberate error, watch the evaluator catch it -----------------
+
+with tab_break:
+    md('<div class="section-h">Does the evaluator really catch what it claims to?</div>')
+    st.caption("Take a lesson that passed all 14 checks, plant ONE known error in it, and run "
+               "only the evaluator. If the check that should catch it still passes, the rubric "
+               "has a blind spot.")
+    shipped = [d for d in run_dirs() if (d / "lesson.md").exists()]
+    if not shipped:
+        st.info("Ship a lesson first.")
+    else:
+        b1, b2 = st.columns([1.3, 1])
+        src = b1.selectbox("Lesson to break (it passed all 14 checks)", shipped,
+                           format_func=run_label, key="break-src")
+        key = b2.selectbox("Deliberate error", list(SABOTAGES),
+                           format_func=lambda k: SABOTAGES[k].label, key="break-kind")
+        sab = SABOTAGES[key]
+        md(f'<div class="fail"><div class="fail-h"><span class="cid">PLANTED</span>'
+           f'in the “{esc(sab.where)}” part of the lesson'
+           f'<span class="dim">should be caught by {", ".join(sab.expected)}</span></div>'
+           f'<div class="quote">“{esc(sab.sentence)}”</div>'
+           f'<p>{esc(sab.why)}</p></div>')
+        if st.button("🧨  Run the evaluator on the broken lesson", type="primary",
+                     key="break-run"):
+            trace = json.loads((src / "trace.json").read_text(encoding="utf-8"))
+            att = trace["attempts"][-1]
+            clean = Lesson.model_validate(att["lesson"])
+            broken = inject(clean, key)
+            ref = load_reference(trace["topic"])
+            box = st.empty()
+            box.markdown(status_line("Judging the broken lesson: 6 code checks + 8 LLM checks "
+                                     "in parallel…"), unsafe_allow_html=True)
+            try:
+                judge = make_agents(provider).judge
+                results = checks_code.run_code_checks(broken, ref)
+                results += run_llm_checks(judge, to_markdown(broken), ref,
+                                          Memory.load().notes_for_judges())
+            except Exception as e:  # noqa: BLE001 - the page is the boundary
+                box.empty()
+                st.error(f"Evaluation failed: {e}")
+                st.stop()
+            box.empty()
+            st.session_state["break-result"] = (key, str(src), Evaluation(
+                attempt=1, results=results).model_dump())
+        res = st.session_state.get("break-result")
+        if res and res[0] == key and res[1] == str(src):
+            ev = Evaluation.model_validate(res[2])
+            failed = {r.id: r for r in ev.failures}
+            caught = [c for c in sab.expected if c in failed]
+            quoted = any(quote_in(e, sab.sentence) or quote_in(sab.sentence[:80], e)
+                         for r in failed.values() for e in r.evidence)
+            if caught:
+                extra = [c for c in failed if c not in sab.expected]
+                md(f'<div class="banner ok"><div><div class="big">✅ Caught by '
+                   f'{", ".join(caught)}</div><div class="sub">'
+                   + ("The judge quoted the planted sentence as its evidence. "
+                      if quoted else "")
+                   + (f"Also flagged: {', '.join(extra)}. " if extra else "")
+                   + "This lesson would not ship.</div></div></div>")
+            else:
+                md('<div class="banner warn"><div><div class="big">⚠️ Missed</div>'
+                   f'<div class="sub">{", ".join(sab.expected)} still passed — a blind spot '
+                   "worth a calibration note.</div></div></div>")
+            eval_card(ev, None, None, title="The broken lesson")
+
+# ---------- Architecture ----------------------------------------------------------------------
+
+with tab_arch:
+    g = build_graph(Agents(None, None)).get_graph()  # type: ignore[arg-type]
+    colours = {"generate": "#4f46e5", "evaluate": "#4f46e5", "ship": "#15803d",
+               "escalate": "#b45309", "revise": "#b91c1c", "reflect": "#7c3aed"}
+    dot = ['digraph G { rankdir=LR; bgcolor="transparent"; nodesep=0.5; ranksep=0.55;',
+           ('node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13, '
+            'fillcolor="#ffffff", color="#cbd5e1", penwidth=1.4, margin="0.25,0.12"];'),
+           'edge [color="#94a3b8", fontname="Helvetica", fontsize=11, penwidth=1.3];']
+    for n in g.nodes:
+        if n in ("__start__", "__end__"):
+            dot.append(f'"{n}" [label="{"START" if n == "__start__" else "END"}", '
+                       'shape=circle, fixedsize=true, width=0.7, fillcolor="#0f172a", '
+                       'fontcolor="#ffffff", fontsize=10];')
+        else:
+            c = colours.get(n, "#334155")
+            dot.append(f'"{n}" [label="{LABEL.get(n, n)}\\n({n})", color="{c}", '
+                       f'fontcolor="{c}"];')
+    edge_label = {("evaluate", "ship"): "all 14 pass", ("evaluate", "revise"): "fail, tries left",
+                  ("evaluate", "escalate"): "fail, out of tries",
+                  ("revise", "generate"): "reasons + quotes"}
+    for e in g.edges:
+        lbl = edge_label.get((e.source, e.target), "")
+        style = ', style="dashed"' if e.conditional else ""
+        dot.append(f'"{e.source}" -> "{e.target}" [label="{lbl}"{style}];')
+    dot.append("}")
+    md('<div class="section-h">The real compiled LangGraph — drawn from the code</div>')
+    st.graphviz_chart("\n".join(dot), width="stretch")
+    st.dataframe([
+        {"Node": "load", "Who": "code", "Job": "Load the topic's checked reference sheet "
+         "(refuse unknown topics) and the memory."},
+        {"Node": "plan", "Who": "writer LLM", "Job": "Choose everyday Indian analogies, the "
+         "section order and the worked-example question."},
+        {"Node": "generate", "Who": "writer LLM", "Job": "Write the lesson as structured JSON; "
+         "on a retry, also the rejected draft, the reasons, and a change log."},
+        {"Node": "evaluate", "Who": "code + judge LLM", "Job": "Run the 14 binary checks; "
+         "the 8 LLM checks in parallel."},
+        {"Node": "route", "Who": "code", "Job": "The only decision: ship, revise, or "
+         "escalate. Termination is structural (max 3 attempts)."},
+        {"Node": "revise", "Who": "code, no LLM", "Job": "Assemble feedback verbatim: "
+         "failures, quoted evidence, fixes, and the checks that must keep passing."},
+        {"Node": "ship / escalate", "Who": "code", "Job": "Ship, or hand the best draft to a "
+         "human; a factual error always ranks worst."},
+        {"Node": "reflect", "Who": "writer LLM", "Job": "Score old rules; learn a new one "
+         "when a check keeps failing first time across runs."},
+    ], hide_index=True, width="stretch")
+    with st.expander("The graph's code (lessonforge/graph.py)"):
+        st.code(Path(graph.__file__).read_text(encoding="utf-8"), language="python",
+                line_numbers=True)
 
 # ---------- Run ----------------------------------------------------------------------------
 
