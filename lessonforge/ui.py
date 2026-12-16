@@ -1,5 +1,5 @@
-"""Web UI: watch the loop run live, browse past runs, read the rubric, inspect memory and give
-feedback on a shipped lesson.
+"""Web UI: run the loop and watch it live, browse past runs, read the rubric, inspect memory and
+give feedback on a shipped lesson.
 
     uv run streamlit run lessonforge/ui.py
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import time
 from pathlib import Path
 
 import streamlit as st
@@ -23,7 +24,6 @@ from lessonforge.cli import apply_feedback, make_agents
 from lessonforge.graph import stream
 from lessonforge.memory import Memory
 from lessonforge.models import Evaluation, LessonPlan
-from lessonforge.prompts import LEARNER
 from lessonforge.render import to_markdown
 from lessonforge.runlog import RUNS_DIR, _flips, write_run
 
@@ -32,154 +32,308 @@ load_dotenv(ROOT / ".env")
 
 st.set_page_config(page_title="Lesson Forge", page_icon="📘", layout="wide")
 
-st.markdown("""
+CSS = """
 <style>
-.chips {display:grid; grid-template-columns:repeat(auto-fill,minmax(74px,1fr)); gap:6px;
-        margin:6px 0 12px}
-.chip {border-radius:8px; padding:6px 4px; text-align:center; font-size:12px; line-height:1.3;
-       border:1px solid}
-.chip b {display:block; font-size:15px}
-.chip.ok  {background:#e8f6ec; color:#14532d; border-color:#9fd8b0}
-.chip.bad {background:#fdecec; color:#7f1d1d; border-color:#f2a8a8}
-.pipe {display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:4px 0 14px}
-.step {padding:6px 12px; border-radius:999px; font-size:13px; border:1px solid #c9ced6;
-       color:#475069; background:#f4f6f9}
-.step.done {background:#e8f6ec; color:#14532d; border-color:#9fd8b0}
-.step.now  {background:#1d4ed8; color:#fff; border-color:#1d4ed8; font-weight:600}
-.step.skip {opacity:.45}
-.arrow {color:#8a93a6}
-</style>""", unsafe_allow_html=True)
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+:root { --ink:#0f172a; --muted:#64748b; --line:#e6e8ef; --card:#ffffff; --accent:#4f46e5;
+        --ok:#15803d; --ok-bg:#ecfdf3; --ok-line:#bbe5c8; --bad:#b91c1c; --bad-bg:#fef2f2;
+        --bad-line:#f6c4c4; --warn:#b45309; --warn-bg:#fffbeb; }
+html, body, [class*="st-"], .stMarkdown, button, input, textarea, select {
+  font-family: 'Inter', system-ui, sans-serif !important; }
+#MainMenu, footer, [data-testid="stDecoration"] { display:none; }
+header[data-testid="stHeader"] { background: transparent; }
+.block-container { padding-top: 1.6rem; max-width: 1320px; }
+h1, h2, h3 { letter-spacing: -0.01em; }
+
+.hero { display:flex; gap:16px; align-items:center; margin-bottom: 4px; }
+.logo { width:48px; height:48px; border-radius:12px; background:linear-gradient(135deg,#4f46e5,#7c3aed);
+        color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700;
+        font-size:18px; box-shadow:0 4px 14px rgba(79,70,229,.3); flex:none; }
+.hero h1 { font-size: 28px; margin:0; padding:0; color:var(--ink); font-weight:700; }
+.hero p { margin:2px 0 0; color:var(--muted); font-size:15px; }
+.tags { display:flex; flex-wrap:wrap; gap:6px; margin: 10px 0 18px; }
+.tag { font-size:12px; color:#3730a3; background:#eef2ff; border:1px solid #dfe3ff;
+       padding:3px 10px; border-radius:999px; }
+.tag.grey { color:#475569; background:#f1f5f9; border-color:#e2e8f0; }
+
+.stepper { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin: 6px 0 14px; }
+.st-step { display:flex; align-items:center; gap:7px; padding:7px 13px; border-radius:999px;
+           font-size:13px; font-weight:500; color:#64748b; background:#fff;
+           border:1px solid var(--line); }
+.st-step .dot { width:8px; height:8px; border-radius:50%; background:#cbd5e1; }
+.st-step.done { color:var(--ok); border-color:var(--ok-line); background:var(--ok-bg); }
+.st-step.done .dot { background:var(--ok); }
+.st-step.now { color:#fff; background:var(--accent); border-color:var(--accent);
+               box-shadow:0 4px 12px rgba(79,70,229,.35); }
+.st-step.now .dot { background:#fff; animation: pulse 1s infinite alternate; }
+.st-step.skip { opacity:.4; }
+.st-sep { color:#cbd5e1; font-size:12px; }
+@keyframes pulse { from { opacity:.35 } to { opacity:1 } }
+
+.status { display:flex; align-items:center; gap:10px; padding:11px 14px; border-radius:10px;
+          background:#eef2ff; color:#3730a3; font-size:14px; font-weight:500; margin-bottom:12px; }
+.spin { width:15px; height:15px; border-radius:50%; border:2px solid #c7d2fe;
+        border-top-color:#4f46e5; animation: spin .8s linear infinite; flex:none; }
+@keyframes spin { to { transform: rotate(360deg) } }
+
+.att-top { display:flex; align-items:center; gap:10px; }
+.att-title { font-size:17px; font-weight:650; color:var(--ink); }
+.pill { font-size:12px; font-weight:600; padding:3px 10px; border-radius:999px; }
+.pill.ok { color:var(--ok); background:var(--ok-bg); border:1px solid var(--ok-line); }
+.pill.bad { color:var(--bad); background:var(--bad-bg); border:1px solid var(--bad-line); }
+.score { margin-left:auto; color:var(--muted); font-size:13px; font-weight:500; }
+.bar { height:6px; border-radius:999px; background:var(--bad-bg); margin:10px 0 12px; overflow:hidden; }
+.bar span { display:block; height:100%; background:#22c55e; border-radius:999px; }
+
+.tiles { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:6px; margin-bottom:6px; }
+.tile { border-radius:9px; padding:7px 8px; border:1px solid; min-width:0; }
+.tile b { display:block; font-size:14px; }
+.tile small { display:block; font-size:10.5px; white-space:nowrap; overflow:hidden;
+              text-overflow:ellipsis; opacity:.85; }
+.tile.ok { background:var(--ok-bg); color:#14532d; border-color:var(--ok-line); }
+.tile.bad { background:var(--bad-bg); color:#7f1d1d; border-color:var(--bad-line); }
+
+.retry { background:#f8fafc; border:1px solid var(--line); border-radius:10px; padding:10px 14px;
+         margin: 4px 0 10px; font-size:13.5px; }
+.retry .lbl { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em;
+              color:var(--muted); margin: 4px 0 4px; }
+.retry ul { margin:0 0 6px 18px; padding:0; }
+.flip { display:inline-block; font-size:12px; font-weight:600; padding:2px 9px; border-radius:999px;
+        margin: 2px 4px 2px 0; }
+.flip.up { color:var(--ok); background:var(--ok-bg); border:1px solid var(--ok-line); }
+.flip.down { color:var(--bad); background:var(--bad-bg); border:1px solid var(--bad-line); }
+
+.fail { border:1px solid var(--bad-line); border-left:4px solid #ef4444; border-radius:10px;
+        padding:11px 14px; margin:8px 0; background:#fff; font-size:14px; }
+.fail-h { font-weight:600; color:var(--ink); margin-bottom:4px; }
+.fail-h .cid { color:#fff; background:#ef4444; border-radius:6px; padding:1px 7px; font-size:12px;
+               margin-right:6px; }
+.fail-h .dim { color:var(--muted); font-weight:400; font-size:12px; margin-left:6px; }
+.fail p { margin: 4px 0; color:#334155; }
+.quote { border-left:3px solid #fca5a5; background:#fff7f7; padding:6px 10px; margin:6px 0;
+         color:#7f1d1d; font-style:italic; border-radius:0 6px 6px 0; }
+.fix { background:#f8fafc; border-radius:8px; padding:7px 10px; color:#334155; margin-top:6px; }
+.over { font-size:13px; color:var(--warn); background:var(--warn-bg); border-radius:8px;
+        padding:7px 10px; margin:6px 0; }
+
+.banner { border-radius:14px; padding:18px 22px; display:flex; align-items:center; gap:22px;
+          flex-wrap:wrap; margin: 6px 0 14px; }
+.banner.ok { background:linear-gradient(135deg,#ecfdf3,#f0fdf9); border:1px solid var(--ok-line); }
+.banner.warn { background:var(--warn-bg); border:1px solid #fde4a8; }
+.banner .big { font-size:20px; font-weight:700; color:var(--ink); }
+.banner .sub { color:var(--muted); font-size:13.5px; margin-top:2px; }
+.stat { text-align:left; padding-left:22px; border-left:1px solid rgba(15,23,42,.08); }
+.stat b { display:block; font-size:20px; color:var(--ink); }
+.stat span { font-size:12px; color:var(--muted); }
+
+.learned { border:1px solid #ddd6fe; background:linear-gradient(135deg,#f5f3ff,#faf5ff);
+           border-radius:12px; padding:12px 16px; margin:8px 0; font-size:14px; color:#3b0764; }
+.learned b { color:#6d28d9; }
+.plan-chip { display:inline-block; background:#fff; border:1px solid var(--line); border-radius:8px;
+             padding:5px 10px; margin:3px 4px 3px 0; font-size:13px; color:#334155; }
+.section-h { font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.06em;
+             color:var(--muted); margin: 6px 0 8px; }
+.empty { text-align:center; padding:40px 20px; color:var(--muted); }
+.empty h3 { color:var(--ink); margin-bottom:6px; }
+.howto { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:18px;
+         text-align:left; }
+.howto div { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px;
+             font-size:13.5px; color:#334155; }
+.howto b { display:block; color:var(--ink); margin-bottom:4px; }
+.mcard { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+.mcard b { display:block; font-size:24px; color:var(--ink); }
+.mcard span { font-size:12.5px; color:var(--muted); }
+@media (max-width: 900px) { .tiles { grid-template-columns:repeat(4,minmax(0,1fr)); }
+                            .howto { grid-template-columns:1fr; } }
+</style>
+"""
+# st.html with only a <style> block applies it to the whole page. (Through st.markdown the sheet
+# renders as visible text: markdown ends an HTML block at the first blank line.)
+st.html(CSS)
 
 STEPS = ["load", "plan", "generate", "evaluate", "revise", "ship", "escalate", "reflect"]
-RUNNING = {
-    "load": "Loading the reference sheet and memory...",
-    "plan": "Planner is choosing analogies and the worked-example question...",
-    "generate": "Writer is drafting the lesson...",
-    "evaluate": "Grading: 6 code checks + 8 LLM checks, run in parallel...",
-    "reflect": "Scoring past rules and learning from this run...",
-}
+LABEL = {"load": "Load", "plan": "Plan", "generate": "Write", "evaluate": "Judge",
+         "revise": "Revise", "ship": "Ship", "escalate": "Escalate", "reflect": "Reflect"}
 NEXT = {"load": "plan", "plan": "generate", "generate": "evaluate", "revise": "generate",
         "ship": "reflect", "escalate": "reflect"}
+PROVIDERS = {"anthropic": "Anthropic · live", "gemini": "Gemini · live",
+             "openai": "OpenAI-compatible · live", "mock": "Offline demo (no key)"}
 
 
-# ---------- rendering helpers -------------------------------------------------------------
+def esc(s: object) -> str:
+    return html.escape(str(s))
 
-def pipeline(done: list[str], now: str | None) -> str:
-    parts = []
+
+def md(s: str) -> None:
+    st.markdown(s, unsafe_allow_html=True)
+
+
+# ---------- building blocks ---------------------------------------------------------------
+
+def stepper(done: list[str], now: str | None) -> str:
+    finished = "reflect" in done
+    out = []
     for s in STEPS:
         cls = "now" if s == now else "done" if s in done else ""
-        if s in ("ship", "escalate", "revise") and s not in done and s != now:
+        if not cls and s in ("ship", "escalate") and (finished or now == "reflect"):
             cls = "skip"
-        parts.append(f'<span class="step {cls}">{s}</span>')
-    return '<div class="pipe">' + '<span class="arrow">→</span>'.join(parts) + "</div>"
+        if not cls and s == "revise" and (finished or now in ("ship", "reflect")):
+            cls = "skip"
+        out.append(f'<span class="st-step {cls}"><span class="dot"></span>{LABEL[s]}</span>')
+    return '<div class="stepper">' + '<span class="st-sep">›</span>'.join(out) + "</div>"
 
 
-def chips(ev: Evaluation) -> None:
-    tiles = "".join(
-        f'<div class="chip {"ok" if r.passed else "bad"}" title="{html.escape(r.name)}">'
-        f'<b>{r.id}</b>{"PASS" if r.passed else "FAIL"}</div>' for r in ev.results)
-    st.markdown(f'<div class="chips">{tiles}</div>', unsafe_allow_html=True)
+def status_line(text: str) -> str:
+    return f'<div class="status"><div class="spin"></div>{esc(text)}</div>'
 
 
-def show_evaluation(ev: Evaluation, change_log: list[str] | None = None,
-                    prev: Evaluation | None = None) -> None:
-    n = sum(r.passed for r in ev.results)
-    verdict = "PASSED" if ev.passed else "REJECTED"
-    (st.success if ev.passed else st.error)(
-        f"**Attempt {ev.attempt}: {verdict}** — {n}/{len(ev.results)} checks pass")
-    if prev is not None:
-        st.markdown("**What the writer says it changed:**")
-        st.markdown("\n".join(f"- {c}" for c in (change_log or ["(no changes reported)"])))
-        st.info("**What the rubric measured:** "
-                + (", ".join(_flips(prev, ev)) or "no check changed result"))
-    chips(ev)
-    for r in ev.failures:
-        with st.expander(f"✗ {r.id} · {r.name}", expanded=True):
-            st.markdown(f"**Why:** {r.reason}")
-            for e in r.evidence[:6]:
-                st.markdown(f"> {e}")
-            if r.fix_hint:
-                st.markdown(f"**Fix requested:** {r.fix_hint}")
-    for r in ev.results:
-        if r.reason.startswith("OVERTURNED"):
-            st.warning(f"Judge {r.id} overturned: {r.reason}")
-    with st.expander("All results for this attempt"):
-        st.dataframe(
-            [{"Check": f"{r.id} {r.name}", "Kind": r.kind, "Result": "PASS" if r.passed
-              else "FAIL", "Reason": r.reason} for r in ev.results],
-            hide_index=True, width="stretch")
+def eval_card(ev: Evaluation, change_log: list[str] | None, prev: Evaluation | None) -> None:
+    n, total = sum(r.passed for r in ev.results), len(ev.results)
+    with st.container(border=True):
+        pill = ('<span class="pill ok">Passed</span>' if ev.passed
+                else '<span class="pill bad">Rejected</span>')
+        md(f'<div class="att-top"><span class="att-title">Attempt {ev.attempt}</span>{pill}'
+           f'<span class="score">{n} / {total} checks pass</span></div>'
+           f'<div class="bar"><span style="width:{100 * n / total:.0f}%"></span></div>')
+        if prev is not None:
+            flips = _flips(prev, ev)
+            pills = "".join(
+                f'<span class="flip {"up" if f.endswith("PASS") else "down"}">'
+                f'{esc(f.replace("->", "→"))}</span>' for f in flips) or "no check changed"
+            items = "".join(f"<li>{esc(c)}</li>" for c in (change_log or ["(none reported)"]))
+            md(f'<div class="retry"><div class="lbl">The writer says it changed</div>'
+               f'<ul>{items}</ul><div class="lbl">What the rubric measured</div>{pills}</div>')
+        tiles = "".join(
+            f'<div class="tile {"ok" if r.passed else "bad"}" title="{esc(r.reason)}">'
+            f'<b>{"✓" if r.passed else "✗"} {r.id}</b><small>{esc(r.name)}</small></div>'
+            for r in ev.results)
+        md(f'<div class="tiles">{tiles}</div>')
+        for r in ev.failures:
+            quotes = "".join(f'<div class="quote">“{esc(e)}”</div>' for e in r.evidence[:4])
+            fix = (f'<div class="fix"><b>Fix requested:</b> {esc(r.fix_hint)}</div>'
+                   if r.fix_hint else "")
+            md(f'<div class="fail"><div class="fail-h"><span class="cid">{r.id}</span>'
+               f'{esc(r.name)}<span class="dim">{esc(r.dimension)}</span></div>'
+               f'<p>{esc(r.reason)}</p>{quotes}{fix}</div>')
+        for r in ev.results:
+            if r.reason.startswith("OVERTURNED"):
+                md(f'<div class="over">⚖️ Judge {r.id} was overturned — {esc(r.reason)}</div>')
+        with st.expander("All results"):
+            st.dataframe(
+                [{"Check": f"{r.id} {r.name}", "Kind": r.kind,
+                  "Result": "✓ pass" if r.passed else "✗ fail", "Reason": r.reason}
+                 for r in ev.results], hide_index=True, width="stretch")
 
 
-def show_plan(plan: LessonPlan) -> None:
-    with st.expander("Teaching plan (planner output)"):
-        st.markdown("**Analogies:**\n" + "\n".join(f"- {a}" for a in plan.analogies))
-        st.markdown(f"**Worked-example question:** {plan.worked_example_question}")
-        st.markdown("**Section order:** " + " → ".join(plan.section_order))
-        st.markdown("**Pitfalls to avoid:**\n"
-                    + "\n".join(f"- {p}" for p in plan.pitfalls_to_avoid))
+def plan_block(plan: LessonPlan) -> None:
+    with st.expander("📝 Teaching plan — how the writer decided to teach it"):
+        md('<div class="section-h">Analogies</div>'
+           + "".join(f'<span class="plan-chip">{esc(a)}</span>' for a in plan.analogies))
+        md('<div class="section-h">Worked-example question</div>'
+           f'<span class="plan-chip">{esc(plan.worked_example_question)}</span>')
+        md('<div class="section-h">Section order</div>'
+           + " › ".join(f'<span class="plan-chip">{esc(s)}</span>' for s in plan.section_order))
 
 
-def show_learned(learned: list[dict]) -> None:
+def learned_block(learned: list[dict]) -> None:
     for x in learned:
-        st.success(f"🧠 **Learned a new rule for {x['check']}:** {x['guideline']}")
+        md(f'<div class="learned">🧠 <b>New rule learned for {esc(x["check"])}</b> — it failed '
+           f"on the first try in 2+ runs, so every future draft now follows:<br>"
+           f'“{esc(x["guideline"])}”</div>')
 
 
-def show_run_dir(d: Path, where: str) -> None:
-    """Render a finished run from its folder (trace.json + lesson files)."""
+def banner(trace: dict, seconds: float | None = None) -> None:
+    shipped = trace["status"] == "shipped"
+    atts = trace["attempts"]
+    first_fail = sum(not r["passed"] for r in atts[0]["evaluation"]["results"])
+    calls = trace.get("llm_calls", {}).get("total", "—")
+    title = (f"Shipped on attempt {len(atts)}" if shipped
+             else f"Not shipped after {len(atts)} attempts — sent to a human")
+    sub = ("All 14 checks pass." if shipped
+           else "The best draft is saved and flagged NEEDS REVIEW.")
+    stats = [(len(atts), "attempts"), (first_fail, "fails on 1st try"), (calls, "LLM calls"),
+             (len(trace.get("learned", [])), "rules learned")]
+    if seconds is not None:
+        stats.append((f"{seconds / 60:.1f} min" if seconds >= 60 else f"{seconds:.0f} s",
+                      "run time"))
+    cells = "".join(f'<div class="stat"><b>{esc(v)}</b><span>{k}</span></div>'
+                    for v, k in stats)
+    md(f'<div class="banner {"ok" if shipped else "warn"}"><div><div class="big">'
+       f'{"✅" if shipped else "⚠️"} {esc(title)}</div><div class="sub">{sub}</div></div>'
+       f"{cells}</div>")
+
+
+def run_view(d: Path, where: str, seconds: float | None = None) -> None:
+    """A finished run, from its folder (trace.json + lesson files)."""
     trace = json.loads((d / "trace.json").read_text(encoding="utf-8"))
     shipped = trace["status"] == "shipped"
-    calls = trace.get("llm_calls", {})
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Outcome", "Shipped" if shipped else "Needs human review")
-    c2.metric("Attempts", len(trace["attempts"]))
-    c3.metric("LLM calls", f"{calls.get('total', '?')}",
-              help=json.dumps(calls.get("by_role", {})))
-    show_plan(LessonPlan.model_validate(trace["plan"]))
-    left, right = st.columns([1, 1], gap="large")
+    banner(trace, seconds)
+    learned_block(trace.get("learned", []))
+    left, right = st.columns([1.05, 1], gap="large")
     with left:
-        st.subheader("Attempts")
+        md('<div class="section-h">How it got there</div>')
+        plan_block(LessonPlan.model_validate(trace["plan"]))
         prev = None
         for a in trace["attempts"]:
             ev = Evaluation.model_validate(a["evaluation"])
-            show_evaluation(ev, a["change_log"], prev)
+            eval_card(ev, a["change_log"], prev)
             prev = ev
-        show_learned(trace.get("learned", []))
     with right:
         name = "lesson.md" if shipped else "best_draft_NEEDS_REVIEW.md"
-        st.subheader("Shipped lesson" if shipped else "Best draft — needs human review")
+        md(f'<div class="section-h">{"The lesson" if shipped else "Best draft — needs review"}'
+           "</div>")
         lesson = (d / name).read_text(encoding="utf-8")
-        with st.container(height=900, border=True):
+        with st.container(height=1000, border=True):
             st.markdown(lesson)
         log = (d / "rejection_log.md").read_text(encoding="utf-8")
         b1, b2 = st.columns(2)
-        b1.download_button("Download lesson.md", lesson, file_name=name,
-                           key=f"dl-l-{where}-{d.name}")
-        b2.download_button("Download rejection_log.md", log, file_name="rejection_log.md",
-                           key=f"dl-r-{where}-{d.name}")
+        b1.download_button("⬇ Lesson", lesson, file_name=name, key=f"dl-l-{where}-{d.name}",
+                           width="stretch")
+        b2.download_button("⬇ Rejection log", log, file_name="rejection_log.md",
+                           key=f"dl-r-{where}-{d.name}", width="stretch")
+        st.caption(f"Saved in `{d}`")
 
 
 def run_dirs() -> list[Path]:
     base = Path(os.environ.get("LF_RUNS_DIR") or RUNS_DIR)
-    found = [p for p in base.glob("*/trace.json")] + [p for p in base.glob("showcase/*/trace.json")]
-    return sorted((p.parent for p in found), key=lambda p: p.name, reverse=True)
+    found = list(base.glob("*/trace.json")) + list(base.glob("showcase/*/trace.json"))
+    return sorted((p.parent for p in found),
+                  key=lambda p: (p.parent.name != "showcase", p.name), reverse=True)
 
 
-# ---------- sidebar --------------------------------------------------------------------------
+def run_label(d: Path) -> str:
+    try:
+        t = json.loads((d / "trace.json").read_text(encoding="utf-8"))
+        outcome = "shipped" if t["status"] == "shipped" else "needs review"
+        detail = f"{outcome} · {len(t['attempts'])} attempt(s)"
+    except (OSError, ValueError, KeyError):
+        detail = "unreadable"
+    if d.parent.name == "showcase":
+        return f"⭐ Showcase — {d.name.split('-', 1)[-1].replace('-', ' ')} ({detail})"
+    s = d.name[:13]
+    return f"{s[:4]}-{s[4:6]}-{s[6:8]} {s[9:11]}:{s[11:13]} UTC — {detail}"
 
-with st.sidebar:
-    st.title("📘 Lesson Forge")
-    st.caption("Generate → judge against 14 pass/fail checks → regenerate with the reasons. "
-               "Ships only when every check passes.")
-    providers = ["anthropic", "gemini", "openai", "mock"]
+
+# ---------- header + controls ------------------------------------------------------------
+
+md('<div class="hero"><div class="logo">LF</div><div><h1>Lesson Forge</h1>'
+   "<p>Writes a beginner lesson, grades it against 14 pass/fail checks, and rewrites it with "
+   "the reasons — it ships only when every check passes.</p></div></div>"
+   '<div class="tags"><span class="tag">Learner: Indian 12th-grade graduate</span>'
+   '<span class="tag">Regional-medium school · English A2–B1</span>'
+   '<span class="tag grey">LangGraph</span><span class="tag grey">6 code + 8 LLM checks</span>'
+   '<span class="tag grey">Memory across runs</span></div>')
+
+with st.container(border=True):
+    c1, c2, c3, c4 = st.columns([3, 1.6, 1, 1.3], vertical_alignment="bottom")
+    topic = c1.text_input("Topic", "Introduction to RAG")
+    keys = list(PROVIDERS)
     default = os.environ.get("LF_PROVIDER", "mock")
-    provider = st.selectbox("Model provider", providers,
-                            index=providers.index(default) if default in providers else 3,
-                            help="mock = offline demo: a flawed first draft, then a good one.")
-    topic = st.text_input("Topic", "Introduction to RAG")
-    max_attempts = st.slider("Max attempts", 1, 3, 3, help="1 first try + up to 2 retries.")
-    go = st.button("▶ Generate lesson", type="primary", width="stretch")
-    with st.expander("Who is the learner?"):
-        st.markdown(LEARNER.replace("THE LEARNER\n", ""))
+    provider = c2.selectbox("Model", keys, format_func=PROVIDERS.get,
+                            index=keys.index(default) if default in keys else keys.index("mock"))
+    max_attempts = c3.selectbox("Max attempts", [1, 2, 3], index=2,
+                                help="One first try plus up to two retries.")
+    go = c4.button("▶  Generate lesson", type="primary", width="stretch", key="generate")
 
 # Offline demo runs keep their own memory, so they never teach the real system anything.
 # The script re-runs on every click, so the user's own LF_MEMORY_PATH is captured once.
@@ -194,9 +348,9 @@ else:
     os.environ.pop("LF_MEMORY_PATH", None)
 
 tab_run, tab_past, tab_rubric, tab_mem = st.tabs(
-    ["Run", "Past runs", "Rubric", "Memory & feedback"])
+    ["▶ Run", "🗂 Past runs", "📏 Rubric", "🧠 Memory & feedback"])
 
-# ---------- Run --------------------------------------------------------------------------------
+# ---------- Run ----------------------------------------------------------------------------
 
 with tab_run:
     if go:
@@ -207,14 +361,14 @@ with tab_run:
         except Exception as e:  # noqa: BLE001 - missing key/model: say so on the page
             st.error(f"Could not start the {provider} provider: {e}")
             st.stop()
-        st.caption(f"writer = {agents.writer.name} · judge = {agents.judge.name}")
-        strip = st.empty()
-        status = st.empty()
-        body = st.container()
+        st.caption(f"writer **{agents.writer.name}** · judge **{agents.judge.name}** · "
+                   f"up to {max_attempts} attempt(s)")
+        strip, status, body = st.empty(), st.empty(), st.container()
         done: list[str] = []
-        strip.markdown(pipeline(done, "load"), unsafe_allow_html=True)
-        status.info(RUNNING["load"])
-        state = None
+        strip.markdown(stepper(done, "load"), unsafe_allow_html=True)
+        status.markdown(status_line("Loading the reference sheet and memory…"),
+                        unsafe_allow_html=True)
+        started, state = time.perf_counter(), None
         try:
             for node, state in stream(topic, agents, max_attempts=max_attempts):
                 done.append(node)
@@ -224,51 +378,51 @@ with tab_run:
                            "revise" if state["attempt"] < state["max_attempts"] else "escalate")
                 else:
                     nxt = NEXT.get(node)
-                strip.markdown(pipeline(done, nxt), unsafe_allow_html=True)
-                msg = RUNNING.get(nxt or "", "")
-                if nxt == "generate":
-                    msg = f"Writer is drafting attempt {state['attempt'] + 1}..."
-                if msg:
-                    status.info(msg)
+                strip.markdown(stepper(done, nxt), unsafe_allow_html=True)
+                msg = {
+                    "plan": "Planning: choosing everyday analogies and a worked example…",
+                    "generate": f"Writing attempt {state.get('attempt', 0) + 1} of "
+                                f"{max_attempts}…",
+                    "evaluate": "Judging: 6 code checks + 8 LLM checks in parallel…",
+                    "reflect": "Reflecting: scoring old rules, learning from this run…",
+                }.get(nxt or "")
+                status.markdown(status_line(msg) if msg else "", unsafe_allow_html=True)
                 with body:
                     if node == "plan":
-                        show_plan(state["plan"])
+                        plan_block(state["plan"])
                     elif node == "generate":
-                        n = state["attempt"]
                         words = len(checks_code.words(state["lesson"].teaching_text()))
-                        with st.expander(f"Draft {n} ({words} words of teaching text)"):
+                        with st.expander(f"📄 Draft {state['attempt']} — {words} words"):
                             st.markdown(to_markdown(state["lesson"]))
                     elif node == "evaluate":
                         evs = state["evaluations"]
-                        show_evaluation(evs[-1], state["change_logs"][-1],
-                                        evs[-2] if len(evs) > 1 else None)
+                        eval_card(evs[-1], state["change_logs"][-1],
+                                  evs[-2] if len(evs) > 1 else None)
                     elif node == "revise":
-                        with st.expander("Feedback sent back to the writer (built by code)"):
+                        with st.expander("↩ Feedback sent back to the writer (assembled by code)"):
                             st.code(state["feedback"], language=None)
-                    elif node == "reflect":
-                        show_learned(state.get("learned", []))
         except Exception as e:  # noqa: BLE001 - the page is the boundary; show, never crash
-            status.error(f"Run failed: {e}")
+            status.empty()
+            st.error(f"Run failed: {e}")
             st.stop()
-        status.empty()
         out = write_run(state)
-        st.session_state["last_run"] = str(out)
-        strip.markdown(pipeline(done, None), unsafe_allow_html=True)
-        st.divider()
-        st.caption(f"Saved to {out}")
-        show_run_dir(out, "run")
+        st.session_state["last_run"] = (str(out), time.perf_counter() - started)
+        st.rerun()  # redraw as the finished view: banner, attempts and the lesson side by side
     elif "last_run" in st.session_state:
-        show_run_dir(Path(st.session_state["last_run"]), "run")
+        path, secs = st.session_state["last_run"]
+        run_view(Path(path), "run", secs)
     else:
-        st.markdown("### Press **▶ Generate lesson** to watch the loop run")
-        st.markdown(pipeline([], None), unsafe_allow_html=True)
-        st.markdown(
-            "- **plan**: the writer decides how to teach (analogies, worked example)\n"
-            "- **generate**: writes the lesson as structured JSON\n"
-            "- **evaluate**: 14 binary checks; no partial credit\n"
-            "- **revise**: failures + quotes + fix hints go back to the writer (by code)\n"
-            "- **ship / escalate**: all 14 pass, or out of attempts → human review\n"
-            "- **reflect**: learns a rule when a check keeps failing across runs")
+        md(stepper([], None))
+        md('<div class="empty"><h3>Press ▶ Generate lesson to watch the loop run</h3>'
+           "Pick <b>Offline demo</b> for a 5-second run with no key, or a live model for the "
+           "real thing (about 3–4 minutes).<div class='howto'>"
+           "<div><b>1 · Plan &amp; write</b>The writer picks everyday Indian analogies and "
+           "writes the lesson as structured JSON from a checked reference sheet.</div>"
+           "<div><b>2 · Judge</b>14 binary checks, no partial credit. An LLM failure must "
+           "quote the lesson, or it is overturned.</div>"
+           "<div><b>3 · Revise or ship</b>Failures, quotes and fixes go back to the writer. "
+           "Max 3 attempts, then a human reviews it. Repeated failures become new rules."
+           "</div></div></div>")
 
 # ---------- Past runs -----------------------------------------------------------------------
 
@@ -277,20 +431,25 @@ with tab_past:
     if not dirs:
         st.info("No runs yet.")
     else:
-        labels = {d: (f"⭐ {d.name}" if d.parent.name == "showcase" else d.name) for d in dirs}
-        pick = st.selectbox("Run", dirs, format_func=lambda d: labels[d], key="past-run")
-        show_run_dir(pick, "past")
+        pick = st.selectbox("Choose a run", dirs, format_func=run_label, key="past-run")
+        run_view(pick, "past")
 
-# ---------- Rubric ------------------------------------------------------------------------------
+# ---------- Rubric --------------------------------------------------------------------------
 
 with tab_rubric:
-    st.markdown("Every check is **pass/fail**. The lesson ships only if **all 14** pass.")
-    st.markdown("#### Code checks (deterministic)")
+    m1, m2, m3 = st.columns(3)
+    for col, v, k in [(m1, "14", "binary checks — all must pass"),
+                      (m2, "6 + 8", "code checks + LLM checks"),
+                      (m3, "0", "partial credit")]:
+        col.markdown(f'<div class="mcard"><b>{v}</b><span>{k}</span></div>',
+                     unsafe_allow_html=True)
+    md('<div class="section-h" style="margin-top:18px">Code checks — deterministic, '
+       "same answer every time</div>")
     st.dataframe([
         {"Id": "S1", "Check": "Structure complete",
          "Pass rule": f"hook; what → why → how; worked example ≥ {checks_code.MIN_EXAMPLE_STEPS}"
-                      " steps; 3-6 recap points; ≥ 3 quiz questions"},
-        {"Id": "S2", "Check": "Right length", "Pass rule": "500-1300 words of teaching text"},
+                      " steps; 3–6 recap points; ≥ 3 quiz questions"},
+        {"Id": "S2", "Check": "Right length", "Pass rule": "500–1300 words of teaching text"},
         {"Id": "R1", "Check": "Short sentences",
          "Pass rule": f"average ≤ {checks_code.MAX_AVG_SENTENCE_WORDS} words; at most "
                       f"{checks_code.MAX_LONG_SENTENCES} sentences over "
@@ -299,63 +458,82 @@ with tab_rubric:
         {"Id": "G1", "Check": "Jargon in 'Words to know'",
          "Pass rule": "every reference jargon term used is in the glossary"},
         {"Id": "Q1", "Check": "Quiz well formed",
-         "Pass rule": "answer is an option, 3-4 options, each answer explained"},
+         "Pass rule": "answer is an option, 3–4 options, each answer explained"},
     ], hide_index=True, width="stretch")
-    st.markdown("#### LLM checks (one criterion per call, in parallel)")
-    rows = [{"Id": c.id, "Check": c.name, "Dimension": c.dimension,
-             "Fail needs a quote": "yes" if c.quote_backed else "no (an absence)",
-             "Criterion": c.criterion} for c in JUDGE_CHECKS]
+    md('<div class="section-h" style="margin-top:18px">LLM checks — one criterion per call, '
+       "run in parallel</div>")
+    rows = [{"Id": c.id, "Check": c.name, "Brief dimension": c.dimension,
+             "A fail must quote the lesson": "yes" if c.quote_backed else "no — it's an absence",
+             "Criterion given to the judge": c.criterion} for c in JUDGE_CHECKS]
     rows += [
-        {"Id": "C1", "Check": "Covers every key point", "Dimension": "covers the key points",
-         "Fail needs a quote": "every 'covered' claim needs one",
-         "Criterion": "Each of the reference key points is TAUGHT, backed by a verbatim quote."},
+        {"Id": "C1", "Check": "Covers every key point", "Brief dimension": "covers the key points",
+         "A fail must quote the lesson": "every 'covered' claim needs a quote",
+         "Criterion given to the judge": "Each reference key point is TAUGHT, backed by a "
+                                         "verbatim quote from the lesson."},
         {"Id": "L1", "Check": "A simulated beginner understands it",
-         "Dimension": "the outcome", "Fail needs a quote": "graded by code",
-         "Criterion": "A model role-playing the learner answers a held-out quiz from the lesson "
-                      f"alone; at most {LEARNER_PASS_MAX_WRONG} wrong."},
+         "Brief dimension": "the outcome", "A fail must quote the lesson": "graded by code",
+         "Criterion given to the judge": "A model role-playing the learner answers a held-out "
+                                         "quiz from the lesson alone; at most "
+                                         f"{LEARNER_PASS_MAX_WRONG} wrong."},
     ]
     st.dataframe(rows, hide_index=True, width="stretch")
 
-# ---------- Memory & feedback ----------------------------------------------------------------
+# ---------- Memory & feedback ---------------------------------------------------------------
 
 with tab_mem:
     mem = Memory.load()
     if provider == "mock":
-        st.caption("Showing the offline demo's separate memory. Pick a real provider to see "
-                   "what the system has learned from live runs.")
+        st.caption("Showing the offline demo's separate memory. Pick a live model above to see "
+                   "what the system has learned from real runs.")
     m1, m2, m3 = st.columns(3)
-    m1.metric("Runs remembered", len(mem.runs))
-    m2.metric("Active learned rules", len(mem.active_guidelines()))
-    m3.metric("Human feedback notes", len(mem.feedback))
-    st.markdown("#### Which checks fail on the first attempt")
-    st.dataframe([{"Check": cid, "1st-attempt fails": s.first_attempt_failed,
-                   "Runs": s.first_attempt_runs, "All fails / evaluations":
-                   f"{s.failed}/{s.evaluated}"} for cid, s in sorted(mem.check_stats.items())],
-                 hide_index=True, width="stretch")
-    st.markdown("#### Learned rules (go into every future writer prompt)")
-    if mem.guidelines:
-        st.dataframe([{"For": g.target_check, "Source": g.source,
-                       "Status": "active" if g.active else "retired",
-                       "Helped / used": f"{g.helped}/{g.uses}", "Rule": g.text}
-                      for g in mem.guidelines], hide_index=True, width="stretch")
-    else:
-        st.caption("None yet: a rule is learned when a check fails on the first attempt in "
-                   "2+ runs.")
-    for cid, notes in mem.judge_notes.items():
-        for n in notes:
-            st.info(f"Judge note for **{cid}** ({n.source}): {n.text}")
+    for col, v, k in [(m1, len(mem.runs), "runs remembered"),
+                      (m2, len(mem.active_guidelines()), "active learned rules"),
+                      (m3, len(mem.feedback), "human feedback notes")]:
+        col.markdown(f'<div class="mcard"><b>{v}</b><span>{k}</span></div>',
+                     unsafe_allow_html=True)
 
-    st.markdown("#### Give feedback on a shipped lesson")
-    st.caption("A routing model files it as a writer rule, a calibration note for one judge, "
-               "or nothing. Notes can only make the system stricter.")
-    if mem.runs:
-        run_id = st.selectbox("Run to give feedback on", [r.run_id for r in reversed(mem.runs)],
-                              key="feedback-run")
-        text = st.text_area("Your feedback", placeholder="e.g. The word 'leverage' is too hard "
-                            "for this learner, but B1 passed it.")
-        if st.button("Submit feedback") and text.strip():
-            try:
-                fb, learned = apply_feedback(make_agents(provider), run_id, text.strip())
-                st.success(f"Routed to **{fb.routed_to}**: {learned or '(nothing to learn)'}")
-            except Exception as e:  # noqa: BLE001 - the page is the boundary
-                st.error(str(e))
+    left, right = st.columns([1, 1.2], gap="large")
+    with left:
+        md('<div class="section-h" style="margin-top:18px">Which checks fail on the first try'
+           "</div>")
+        rows = [{"Check": cid,
+                 "First-try fail rate": (100 * s.first_attempt_failed / s.first_attempt_runs
+                                         if s.first_attempt_runs else 0.0),
+                 "Fails / runs": f"{s.first_attempt_failed}/{s.first_attempt_runs}"}
+                for cid, s in sorted(mem.check_stats.items())]
+        st.dataframe(rows, hide_index=True, width="stretch", column_config={
+            "First-try fail rate": st.column_config.ProgressColumn(
+                min_value=0, max_value=100, format="%.0f%%")})
+    with right:
+        md('<div class="section-h" style="margin-top:18px">Learned rules — in every future '
+           "writer prompt</div>")
+        if not mem.guidelines:
+            st.caption("None yet. A rule is learned when a check fails on the first try in "
+                       "2 or more runs.")
+        for g in mem.guidelines:
+            state_ = "active" if g.active else "retired"
+            md(f'<div class="learned"><b>{esc(g.target_check)}</b> · {esc(g.source)} · '
+               f"{state_} · helped {g.helped}/{g.uses} runs<br>{esc(g.text)}</div>")
+        for cid, notes in mem.judge_notes.items():
+            for n in notes:
+                md(f'<div class="over">⚖️ Judge note for <b>{esc(cid)}</b> ({esc(n.source)}): '
+                   f"{esc(n.text)}</div>")
+
+        md('<div class="section-h" style="margin-top:18px">Give feedback on a shipped lesson'
+           "</div>")
+        if mem.runs:
+            with st.form("feedback"):
+                run_id = st.selectbox("Run", [r.run_id for r in reversed(mem.runs)],
+                                      key="feedback-run")
+                text = st.text_area("Your feedback", placeholder="e.g. The word 'leverage' is "
+                                    "too hard for this learner, but B1 passed it.")
+                sent = st.form_submit_button("Send feedback", type="primary")
+            st.caption("A routing model files it as a writer rule, a note for one judge, or "
+                       "nothing. Notes can only make the system stricter.")
+            if sent and text.strip():
+                try:
+                    fb, learned = apply_feedback(make_agents(provider), run_id, text.strip())
+                    st.success(f"Filed under **{fb.routed_to}**: "
+                               f"{learned or '(nothing to learn)'}")
+                except Exception as e:  # noqa: BLE001 - the page is the boundary
+                    st.error(str(e))

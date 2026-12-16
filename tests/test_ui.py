@@ -1,5 +1,6 @@
 """The web UI drives the real graph end to end (offline mock) and writes the same run folder."""
 
+import os
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -12,12 +13,11 @@ def test_ui_runs_the_loop_and_shows_the_rejection_then_the_lesson(tmp_path, monk
     monkeypatch.setenv("LF_MOCK_MEMORY_PATH", str(tmp_path / "mock-memory.json"))
     at = AppTest.from_file(UI, default_timeout=60).run()
     assert not at.exception
-    at.sidebar.button[0].click().run()
+    at.button(key="generate").click().run()
     assert not at.exception
-    errors = " ".join(e.value for e in at.error)
-    successes = " ".join(s.value for s in at.success)
-    assert "Attempt 1: REJECTED" in errors
-    assert "Attempt 2: PASSED" in successes
-    import os
-    assert list(Path(os.environ["LF_RUNS_DIR"]).glob("*/lesson.md"))  # same artifacts as the CLI
+    page = " ".join(m.value for m in at.markdown)
+    assert "Attempt 1" in page and "Rejected" in page  # the flawed first draft is caught
+    assert "Shipped on attempt 2" in page              # ...and the retry ships
+    assert "A1 FAIL → PASS" in page                    # the measured effect of the retry
+    assert list(Path(os.environ["LF_RUNS_DIR"]).glob("*/lesson.md"))  # same files as the CLI
     assert (tmp_path / "mock-memory.json").exists()  # the demo never touched the real memory
