@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -38,8 +39,11 @@ CSS = """
 :root { --ink:#0f172a; --muted:#64748b; --line:#e6e8ef; --card:#ffffff; --accent:#4f46e5;
         --ok:#15803d; --ok-bg:#ecfdf3; --ok-line:#bbe5c8; --bad:#b91c1c; --bad-bg:#fef2f2;
         --bad-line:#f6c4c4; --warn:#b45309; --warn-bg:#fffbeb; }
-html, body, [class*="st-"], .stMarkdown, button, input, textarea, select {
+/* Text only: Streamlit draws its icons (expander arrows etc.) with an icon font, and forcing
+   Inter onto them prints the icon's name - "_arrow_right" - instead of the arrow. */
+html, body, body *:not([data-testid="stIconMaterial"]) {
   font-family: 'Inter', system-ui, sans-serif !important; }
+[data-testid="stIconMaterial"] { font-family: 'Material Symbols Rounded' !important; }
 #MainMenu, footer, [data-testid="stDecoration"] { display:none; }
 header[data-testid="stHeader"] { background: transparent; }
 .block-container { padding-top: 1.6rem; max-width: 1320px; }
@@ -88,8 +92,8 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 .tiles { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:6px; margin-bottom:6px; }
 .tile { border-radius:9px; padding:7px 8px; border:1px solid; min-width:0; }
 .tile b { display:block; font-size:14px; }
-.tile small { display:block; font-size:10.5px; white-space:nowrap; overflow:hidden;
-              text-overflow:ellipsis; opacity:.85; }
+.tile small { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+              overflow:hidden; font-size:10.5px; line-height:1.25; opacity:.85; }
 .tile.ok { background:var(--ok-bg); color:#14532d; border-color:var(--ok-line); }
 .tile.bad { background:var(--bad-bg); color:#7f1d1d; border-color:var(--bad-line); }
 
@@ -226,7 +230,7 @@ def eval_card(ev: Evaluation, change_log: list[str] | None, prev: Evaluation | N
 
 
 def plan_block(plan: LessonPlan) -> None:
-    with st.expander("📝 Teaching plan — how the writer decided to teach it"):
+    with st.expander("Teaching plan — how the writer decided to teach it"):
         md('<div class="section-h">Analogies</div>'
            + "".join(f'<span class="plan-chip">{esc(a)}</span>' for a in plan.analogies))
         md('<div class="section-h">Worked-example question</div>'
@@ -284,7 +288,9 @@ def run_view(d: Path, where: str, seconds: float | None = None) -> None:
            "</div>")
         lesson = (d / name).read_text(encoding="utf-8")
         with st.container(height=1000, border=True):
-            st.markdown(lesson)
+            # Two heading levels down, so the lesson's title doesn't outshout the page's.
+            st.markdown(re.sub(r"^(#{1,4}) ", lambda m: "#" * (len(m[1]) + 2) + " ", lesson,
+                               flags=re.MULTILINE))
         log = (d / "rejection_log.md").read_text(encoding="utf-8")
         b1, b2 = st.columns(2)
         b1.download_button("⬇ Lesson", lesson, file_name=name, key=f"dl-l-{where}-{d.name}",
@@ -392,14 +398,14 @@ with tab_run:
                         plan_block(state["plan"])
                     elif node == "generate":
                         words = len(checks_code.words(state["lesson"].teaching_text()))
-                        with st.expander(f"📄 Draft {state['attempt']} — {words} words"):
+                        with st.expander(f"Draft {state['attempt']} — {words} words"):
                             st.markdown(to_markdown(state["lesson"]))
                     elif node == "evaluate":
                         evs = state["evaluations"]
                         eval_card(evs[-1], state["change_logs"][-1],
                                   evs[-2] if len(evs) > 1 else None)
                     elif node == "revise":
-                        with st.expander("↩ Feedback sent back to the writer (assembled by code)"):
+                        with st.expander("Feedback sent back to the writer (assembled by code)"):
                             st.code(state["feedback"], language=None)
         except Exception as e:  # noqa: BLE001 - the page is the boundary; show, never crash
             status.empty()
