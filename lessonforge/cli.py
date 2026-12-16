@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
+from pydantic import BaseModel
 from rich.console import Console
 from rich.table import Table
 
@@ -23,7 +24,7 @@ console = Console()
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _agents(provider: str | None):
+def make_agents(provider: str | None):
     from lessonforge.graph import Agents
 
     provider = provider or os.environ.get("LF_PROVIDER", "gemini")
@@ -37,7 +38,7 @@ def cmd_run(args) -> int:
     from lessonforge.graph import run
     from lessonforge.runlog import write_run
 
-    agents = _agents(args.provider)
+    agents = make_agents(args.provider)
     console.print(f"[bold]Topic:[/] {args.topic}   writer={agents.writer.name} "
                   f"judge={agents.judge.name}   max attempts={args.max_attempts}")
     state = run(args.topic, agents, max_attempts=args.max_attempts)
@@ -57,23 +58,21 @@ def cmd_run(args) -> int:
     return 0 if state["status"] == "shipped" else 2
 
 
-def cmd_feedback(args) -> int:
+class _Route(BaseModel):
+    target: str
+    check_id: str = ""
+    text: str = ""
+
+
+def apply_feedback(agents, run_id: str, text: str) -> tuple[Feedback, str]:
+    """Route a human's note on a shipped lesson into memory. Returns (record, what was learned).
+    Shared by the CLI and the web UI."""
     mem = Memory.load()
-    if not any(r.run_id == args.run_id for r in mem.runs):
-        console.print(f"[red]No run {args.run_id} in memory.[/]")
-        return 1
+    if not any(r.run_id == run_id for r in mem.runs):
+        raise LookupError(f"No run {run_id} in memory.")
     catalog = "\n".join(f"{c.id}: {c.name}" for c in JUDGE_CHECKS) + "\nC1: key point coverage"
-    agents = _agents(args.provider)
-
-    from pydantic import BaseModel
-
-    class Route(BaseModel):
-        target: str
-        check_id: str = ""
-        text: str = ""
-
-    r = call_json(agents.writer, prompts.feedback_system(catalog), args.text, Route)
-    fb = Feedback(run_id=args.run_id, text=args.text, routed_to=r.target)
+    r = call_json(agents.writer, prompts.feedback_system(catalog), text, _Route)
+    fb = Feedback(run_id=run_id, text=text, routed_to=r.target)
     if r.target == "generator" and r.text:
         mem.add_guideline(r.text, "human", "human")
     elif r.target == "judge" and r.text and r.check_id:
@@ -81,7 +80,16 @@ def cmd_feedback(args) -> int:
         fb.routed_to = f"judge:{r.check_id}"
     mem.feedback.append(fb)
     mem.save()
-    console.print(f"Feedback routed to [bold]{fb.routed_to}[/]: {r.text or '(nothing to learn)'}")
+    return fb, r.text
+
+
+def cmd_feedback(args) -> int:
+    try:
+        fb, learned = apply_feedback(make_agents(args.provider), args.run_id, args.text)
+    except LookupError as e:
+        console.print(f"[red]{e}[/]")
+        return 1
+    console.print(f"Feedback routed to [bold]{fb.routed_to}[/]: {learned or '(nothing to learn)'}")
     return 0
 
 

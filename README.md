@@ -33,6 +33,18 @@ watch the rejection and the retry:
 uv run lessonforge --provider mock run "Introduction to RAG"
 ```
 
+### Web UI
+
+```bash
+uv run streamlit run lessonforge/ui.py      # http://localhost:8501
+```
+
+Watch the loop run live: each step of the pipeline lights up, every attempt shows its 14 checks
+as pass/fail tiles with the judge's quoted evidence, the feedback sent back to the writer, and
+the measured effect of each retry. Other tabs: past runs (including the showcase), the rubric,
+and memory, where you can leave feedback on a shipped lesson and see where it was filed.
+Choosing `mock` in the sidebar runs offline with its own separate memory.
+
 Other commands:
 
 ```bash

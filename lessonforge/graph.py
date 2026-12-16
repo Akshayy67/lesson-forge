@@ -12,6 +12,7 @@ attempt < max_attempts, and every other edge moves toward END.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any, TypedDict
 
@@ -172,13 +173,29 @@ def new_run_id() -> str:
     return datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
 
 
-def run(topic: str, agents: Agents, *, max_attempts: int = 3,
-        memory: Memory | None = None) -> State:
+def _initial(topic: str, max_attempts: int, memory: Memory | None) -> State:
     """max_attempts=3 means one first try plus at most two retries."""
     if not 1 <= max_attempts <= 3:
         raise ValueError("max_attempts must be 1-3 (the brief allows at most 2 retries)")
-    graph = build_graph(agents)
     init: State = {"topic": topic, "run_id": new_run_id(), "max_attempts": max_attempts}
     if memory is not None:
         init["memory"] = memory
-    return graph.invoke(init, {"recursion_limit": 40})
+    return init
+
+
+def run(topic: str, agents: Agents, *, max_attempts: int = 3,
+        memory: Memory | None = None) -> State:
+    return build_graph(agents).invoke(_initial(topic, max_attempts, memory),
+                                      {"recursion_limit": 40})
+
+
+def stream(topic: str, agents: Agents, *, max_attempts: int = 3,
+           memory: Memory | None = None) -> Iterator[tuple[str, State]]:
+    """The same run, yielding (node, state so far) as each node finishes - for a live view.
+    No key has a reducer, so merging each node's update reproduces invoke()'s final state."""
+    state = _initial(topic, max_attempts, memory)
+    for chunk in build_graph(agents).stream(dict(state), {"recursion_limit": 40},
+                                            stream_mode="updates"):
+        for node, update in chunk.items():
+            state.update(update or {})
+            yield node, state
